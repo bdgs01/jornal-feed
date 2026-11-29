@@ -19,47 +19,19 @@
   #feed { height: 100dvh; overflow-y: scroll; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none;
           position: relative; z-index: 1; }
 
-  /* 🌈 o fundo vivo: fica atras de tudo, os videos continuam exatamente do mesmo tamanho.
-     O truque de desempenho: a roda de cores e desenhada pequena, desfocada uma vez, e ampliada pela placa de video. */
-  #aurora { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: #000; }
-  #aurora .roda { position: absolute; left: 50%; top: 50%; width: 50vmax; height: 50vmax; margin: -25vmax 0 0 -25vmax; border-radius: 50%;
-                  background: conic-gradient(from 0deg, #ff0040, #ff8a00, #ffe500, #19ff7a, #00e1ff, #4d5cff, #c400ff, #ff0040);
-                  filter: blur(18px) saturate(1.35); will-change: transform; animation: girar 12s linear infinite; }
-  #aurora .bolha { position: absolute; width: 75vmax; height: 75vmax; border-radius: 50%; mix-blend-mode: screen; will-change: transform; }
-  #aurora .b1 { left: -25vmax; top: -25vmax; background: radial-gradient(circle, rgba(0,255,214,.50), transparent 62%); animation: vagar1 17s ease-in-out infinite alternate; }
-  #aurora .b2 { right: -28vmax; bottom: -28vmax; background: radial-gradient(circle, rgba(255,0,170,.45), transparent 62%); animation: vagar2 23s ease-in-out infinite alternate; }
-  #aurora .b3 { left: 30%; top: 60%; background: radial-gradient(circle, rgba(80,90,255,.40), transparent 62%); animation: vagar3 29s ease-in-out infinite alternate; }
-  #aurora .veu { position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(0,0,0,.30) 0%, rgba(0,0,0,.55) 55%, rgba(0,0,0,.82) 100%); }
-  @keyframes girar { from { transform: scale(3.4) rotate(0deg); } to { transform: scale(3.4) rotate(360deg); } }
-  @keyframes vagar1 { to { transform: translate(45vmax, 30vmax) scale(1.25); } }
-  @keyframes vagar2 { to { transform: translate(-50vmax, -28vmax) scale(.85); } }
-  @keyframes vagar3 { to { transform: translate(-35vmax, -55vmax) scale(1.15); } }
-  /* Aurora: a versao calma, lenta e suave */
-  body[data-fundo="aurora"] #aurora .roda { animation-duration: 48s; opacity: .55; filter: blur(24px) saturate(.9); }
-  body[data-fundo="aurora"] #aurora .bolha { opacity: .65; animation-duration: 40s; }
-  body[data-fundo="video"] #aurora { display: none; }
-  /* a capa desfocada do proprio video vira so um tempero de cor por cima do fundo vivo */
-  body[data-fundo="rgb"] .fundo { opacity: .28; }
-  body[data-fundo="aurora"] .fundo { opacity: .4; }
-  /* o brilho RGB em volta do video que esta tocando, igual setup gamer */
-  @keyframes brilho {
-    0%   { box-shadow: 0 0 36px 3px rgba(255,0,64,.60); }
-    17%  { box-shadow: 0 0 36px 3px rgba(255,138,0,.60); }
-    33%  { box-shadow: 0 0 36px 3px rgba(255,229,0,.55); }
-    50%  { box-shadow: 0 0 36px 3px rgba(25,255,122,.55); }
-    67%  { box-shadow: 0 0 36px 3px rgba(0,225,255,.60); }
-    83%  { box-shadow: 0 0 36px 3px rgba(196,0,255,.60); }
-    100% { box-shadow: 0 0 36px 3px rgba(255,0,64,.60); }
-  }
-  body[data-fundo="rgb"] .card.tocando .palco { animation: brilho 8s linear infinite; }
-  body[data-fundo="aurora"] .card.tocando .palco { animation: brilho 24s linear infinite; }
-  .card.audio .palco, .card.carta .palco { animation: none !important; }
+  /* 📺 a tela unica: UM player do YouTube so, fixo atras do feed, reaproveitado em todos os videos.
+     O feed fica por cima (transparente onde o video passa), entao o deslize e o toque continuam iguais. */
+  #tela { position: fixed; z-index: 0; left: 0; top: 0; width: 0; height: 0; visibility: hidden; background: #000; }
+  #tela.mostrar { visibility: visible; }
+  #tela iframe { width: 100%; height: 100%; border: 0; display: block; }
+  .card.com-video .palco { background: transparent; }
+  .card.com-video .palco img { visibility: hidden; }
+  /* cards longe da tela nao gastam nada: o navegador pula o desenho deles */
+  .card { content-visibility: auto; contain-intrinsic-size: 100vw 100dvh; }
   #feed::-webkit-scrollbar { display: none; }
 
   .card { height: 100dvh; scroll-snap-align: start; scroll-snap-stop: always; position: relative; overflow: hidden;
           display: flex; flex-direction: column; justify-content: center; align-items: center; }
-  .fundo { position: absolute; inset: -60px; background-size: cover; background-position: center;
-           filter: blur(42px) brightness(.38) saturate(1.3); transform: scale(1.1); }
 
   .palco { position: relative; background: #000; overflow: hidden; flex: none; }
   .card.curto .palco { height: min(100dvh, calc(100vw * 16 / 9)); aspect-ratio: 9 / 16; }
@@ -228,7 +200,6 @@
   <button class="chip" id="pausa">⏸</button>
   <button class="chip" id="som">🔇</button>
   <button class="chip" id="tela-cheia">⛶</button>
-  <button class="chip" id="fundo-modo">🌈</button>
   <button class="chip" id="recarregar">↻</button>
   <button class="chip" id="abrir-status">⚙</button>
 </div>
@@ -236,7 +207,7 @@
 <div id="icone-play"></div>
 <button id="novas"></button>
 <div id="aviso"><div class="girando"></div><div>Buscando as novidades...</div></div>
-<div id="aurora"><div class="roda"></div><div class="bolha b1"></div><div class="bolha b2"></div><div class="bolha b3"></div><div class="veu"></div></div>
+<div id="tela"><div id="tela-alvo"></div></div>
 <div id="feed"></div>
 <div id="progresso"></div>
 <div id="toast"></div>
@@ -527,7 +498,7 @@ const FONTES_EDITORIAS = [
 // Toda vez que voce entra numa aba (ou abre o app), ela recomeca do mais novo que voce ainda nao viu.
 const LIVE_MAX_MIN = 15;         // no Live das abas de noticia, video longo passa pro proximo depois disso
 const DIAS_LEMBRAR_VISTOS = 60;
-const ATUALIZAR_MIN = 15;        // de quanto em quanto tempo busca novidades (so com a pagina aberta)
+const ATUALIZAR_MIN = 10;        // cada canal e conferido de 10 em 10 min (so com a pagina aberta), aos poucos, sem pico
 const LIMITE_DIAS = 10;          // noticia: ignora videos mais velhos que isso
 const LIMITE_DIAS_CULTURA = 730; // cultura nao envelhece: um concerto de meses atras continua valendo
 const MAX_ITENS = 16000;         // teto do acervo
@@ -552,7 +523,7 @@ const ABAS_EXTRA = {
   'Leandro Karnal': ['pensar'], 'Clóvis de Barros Filho': ['pensar'], 'Mario Sergio Cortella': ['pensar'],
   'The School of Life': ['pensar'], 'Big Think': ['pensar'], 'Fundação Francisco Manuel dos Santos': ['pensar']
 };
-const SIMULTANEAS = 8;           // quantas fontes busca ao mesmo tempo
+const SIMULTANEAS = 6;           // quantas fontes busca ao mesmo tempo
 const TEMPO_LIMITE_MS = 15000;   // desiste de uma busca que demora mais que isso
 // ===========================================
 
@@ -592,7 +563,12 @@ function carregarEstado() {
     return e;
   } catch { return { vistos: {}, filas: {}, modo: 'tudo', som: false }; }
 }
-function salvar() { try { localStorage.setItem(CHAVE, JSON.stringify(estado)); } catch {} }
+// gravar a memoria no navegador custa caro (sao milhares de vistos): junta tudo e grava no maximo a cada 4 segundos
+let timerSalvar = null;
+function salvarJa() { clearTimeout(timerSalvar); timerSalvar = null; try { localStorage.setItem(CHAVE, JSON.stringify(estado)); } catch {} }
+function salvar() { if (!timerSalvar) timerSalvar = setTimeout(salvarJa, 4000); }
+addEventListener('pagehide', salvarJa);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') salvarJa(); });
 
 // ---------- YouTube ----------
 function onYouTubeIframeAPIReady() {
@@ -687,8 +663,7 @@ function montarCard(v, pos) {
   } else {
     const thumbHQ = `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`;
     const thumb = v.tipo === 'curto' ? `https://i.ytimg.com/vi/${v.id}/oar2.jpg` : thumbHQ;
-    c.innerHTML = `<div class="fundo" style="background-image:url('${thumbHQ}')"></div>
-                   <div class="palco"><img loading="lazy" src="${thumb}" onerror="this.onerror=null;this.src='${thumbHQ}'" alt="">
+    c.innerHTML = `<div class="palco"><img loading="lazy" src="${thumb}" onerror="this.onerror=null;this.src='${thumbHQ}'" alt="">
                    </div>${info}<div class="toque"></div>`;
   }
   c.querySelector('.toque').onclick = alternarUI;
@@ -707,23 +682,119 @@ function garantirCards() {
 }
 
 // ---------- tocar / parar ----------
+// UM player so pra todos os videos: criar um player novo a cada video carregava o YouTube inteiro de novo
+// (era isso que esquentava e travava). Agora o mesmo player so troca de video.
+const tela = document.getElementById('tela');
+let yt = null, ytOk = false, ytCard = null, ytUltimo = 0, timerVigia = null, timerAssentar = null;
+
+function posicionarTela(card) {
+  const palco = card && card.querySelector('.palco');
+  if (!palco) return;
+  const r = palco.getBoundingClientRect();
+  Object.assign(tela.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+}
+function esconderTela() { tela.classList.remove('mostrar'); if (ytCard) ytCard.classList.remove('com-video'); }
+function mostrarTela() {
+  if (!ytCard || ytCard !== ativo) return;
+  posicionarTela(ytCard);
+  tela.classList.add('mostrar'); ytCard.classList.add('com-video');
+}
+function tocandoAgora() { try { return yt && ytOk && yt.getPlayerState() === 1; } catch { return false; } }
+// durante o deslize a tela some (fica a miniatura); quando o feed para, ela volta encaixada no video certo
+feed.addEventListener('scroll', () => {
+  if (tela.classList.contains('mostrar')) esconderTela();
+  clearTimeout(timerAssentar);
+  timerAssentar = setTimeout(() => { if (tocandoAgora()) mostrarTela(); }, 160);
+}, { passive: true });
+addEventListener('resize', () => { if (tela.classList.contains('mostrar')) posicionarTela(ytCard); });
+
+function criarPlayer(v) {
+  yt = new YT.Player('tela-alvo', {
+    videoId: v.id,
+    playerVars: { autoplay: 1, mute: estado.som ? 0 : 1, playsinline: 1, rel: 0, controls: 0, iv_load_policy: 3,
+                  fs: 0, disablekb: 1, cc_load_policy: 0, loop: 0, origin: location.origin },
+    events: {
+      onReady: e => {
+        ytOk = true;
+        estado.som ? e.target.unMute() : e.target.mute();
+        if (ytCard && ytCard.dataset.id !== v.id) e.target.loadVideoById(ytCard.dataset.id); else e.target.playVideo();
+      },
+      onStateChange: e => {
+        const card = ytCard;
+        if (!card || card !== ativo) return;
+        if (e.data === YT.PlayerState.PLAYING) {
+          clearTimeout(timerAssentar); timerAssentar = setTimeout(mostrarTela, 60);
+          if (live && !timerLive && tetoLive() && e.target.getDuration() > LIVE_MAX_MIN * 60) timerLive = setTimeout(() => proximo(card), LIVE_MAX_MIN * 60e3);
+        }
+        if (e.data === YT.PlayerState.ENDED) proximo(card);
+      },
+      onError: () => {
+        const card = ytCard;
+        if (!card || card !== ativo) return;
+        esconderTela();
+        if (live) { setTimeout(() => proximo(card), 1200); return; }
+        const b = document.createElement('div');
+        b.className = 'bloqueado';
+        b.innerHTML = `<p>O dono deste vídeo não deixa tocar fora do YouTube.<br><br><a href="https://www.youtube.com/watch?v=${esc(card.dataset.id)}" target="_blank">Abrir no YouTube</a></p>`;
+        card.querySelector('.palco').appendChild(b);
+      }
+    }
+  });
+}
+function tocarVideo(card, v) {
+  ytCard = card; ytUltimo = 0;
+  if (!yt) { criarPlayer(v); }
+  else if (ytOk) {
+    try { estado.som ? yt.unMute() : yt.mute(); yt.loadVideoById(v.id); } catch {}
+  }
+  // som barrado pelo navegador: toca mudo em vez de ficar parado
+  setTimeout(() => {
+    try { if (ytCard === card && ativo === card && ytOk) { const st = yt.getPlayerState(); if (st !== 1 && st !== 3) { yt.mute(); yt.playVideo(); } } } catch {}
+  }, 2500);
+}
+function pararVideo() { ytCard = null; tela.classList.remove('mostrar'); try { if (yt && ytOk) yt.pauseVideo(); } catch {} }
+
+// Vigia do Live: os Shorts embutidos repetem sozinhos e nunca avisam que acabaram.
+// A cada meio segundo, se o video chegou no fim (ou voltou pro comeco), pula pro proximo.
+timerVigia = setInterval(() => {
+  if (!live || !ativo || ytCard !== ativo || !ytOk) return;
+  try {
+    const d = yt.getDuration(), t = yt.getCurrentTime();
+    if (d > 0 && (t >= d - 0.6 || (ytUltimo > 2 && t < ytUltimo - 2))) { ytUltimo = 0; proximo(ativo); return; }
+    ytUltimo = t;
+  } catch {}
+}, 500);
+
+// miniaturas longe da tela saem da memoria; voltam se voce rolar de volta
+function aliviarMiniaturas(pos) {
+  for (const c of feed.children) {
+    const img = c.querySelector('.palco img');
+    if (!img) continue;
+    const longe = Math.abs(+c.dataset.pos - pos) > 6;
+    if (longe && img.getAttribute('src')) { img.dataset.src = img.getAttribute('src'); img.removeAttribute('src'); }
+    else if (!longe && !img.getAttribute('src') && img.dataset.src) img.setAttribute('src', img.dataset.src);
+  }
+}
+
 function ativar(card) {
   if (ativo === card) return;
   desativar(ativo);
   ativo = card;
-  card.classList.add('tocando');
   const f = filaAtual();
   f.indice = +card.dataset.pos;
   estado.vistos[card.dataset.id] = Date.now();
   salvar();
   garantirCards();
+  aliviarMiniaturas(f.indice);
 
   const v = porId[card.dataset.id];
   if (v.tipo === 'carta') {   // no Live, a carta fica 40 segundos na tela
+    pararVideo();
     if (live) timerLive = setTimeout(() => proximo(card), 40e3);
     return;
   }
   if (v.tipo === 'audio') {
+    pararVideo();
     const a = card.querySelector('audio');
     if (estado.som) a.play().catch(() => {});
     a.onended = () => proximo(card);
@@ -731,48 +802,7 @@ function ativar(card) {
     return;
   }
   if (!ytPronto) { pendente = card; return; }
-  const alvo = document.createElement('div');
-  card.querySelector('.palco').appendChild(alvo);
-  // Vigia do Live: os Shorts embutidos repetem sozinhos e nunca avisam que acabaram.
-  // A cada meio segundo, se o video chegou no fim (ou voltou pro comeco), pula pro proximo.
-  card._ultimo = 0;
-  card._vigia = setInterval(() => {
-    if (!live || ativo !== card || !card._player || !card._player.getDuration) return;
-    try {
-      const d = card._player.getDuration(), t = card._player.getCurrentTime();
-      if (d > 0 && (t >= d - 0.6 || (card._ultimo > 2 && t < card._ultimo - 2))) { clearInterval(card._vigia); proximo(card); return; }
-      card._ultimo = t;
-    } catch {}
-  }, 500);
-  card._player = new YT.Player(alvo, {
-    videoId: v.id,
-    playerVars: { autoplay: 1, mute: estado.som ? 0 : 1, playsinline: 1, rel: 0, controls: 0, iv_load_policy: 3,
-                  fs: 0, disablekb: 1, cc_load_policy: 0, loop: 0, origin: location.origin },
-    events: {
-      onReady: e => {
-        estado.som ? e.target.unMute() : e.target.mute();
-        e.target.playVideo();
-        // se o navegador barrar o som, toca mudo em vez de ficar parado
-        setTimeout(() => {
-          try { const st = e.target.getPlayerState(); if (ativo === card && st !== 1 && st !== 3) { e.target.mute(); e.target.playVideo(); } } catch {}
-        }, 2500);
-      },
-      onStateChange: e => {
-        if (e.data === YT.PlayerState.ENDED) proximo(card);
-        if (e.data === YT.PlayerState.PLAYING && live && !timerLive && tetoLive()) {
-          const dur = e.target.getDuration();
-          if (dur > LIVE_MAX_MIN * 60) timerLive = setTimeout(() => proximo(card), LIVE_MAX_MIN * 60e3);
-        }
-      },
-      onError: () => {
-        if (live) { setTimeout(() => proximo(card), 1200); return; }
-        const b = document.createElement('div');
-        b.className = 'bloqueado';
-        b.innerHTML = `<p>O dono deste vídeo não deixa tocar fora do YouTube.<br><br><a href="https://www.youtube.com/watch?v=${v.id}" target="_blank">Abrir no YouTube</a></p>`;
-        card.querySelector('.palco').appendChild(b);
-      }
-    }
-  });
+  tocarVideo(card, v);
 }
 
 // Live: nas abas de noticia, video longo tem teto de 15 min. Nas de cultura, concerto e aula vao ate o fim.
@@ -781,10 +811,9 @@ function tetoLive() { return !ABAS_CULTURA.includes(modo); }
 function desativar(card) {
   clearTimeout(timerLive); timerLive = null;
   if (!card) return;
-  card.classList.remove('tocando');
-  clearInterval(card._vigia);
-  if (card._player) { try { card._player.destroy(); } catch {} card._player = null; }
-  card.querySelectorAll('.palco iframe, .palco > div:not(.ondas)').forEach(n => n.remove());
+  card.classList.remove('com-video');
+  card.querySelectorAll('.bloqueado').forEach(n => n.remove());
+  if (ytCard === card) tela.classList.remove('mostrar');
   const a = card.querySelector('audio');
   if (a) a.pause();
 }
@@ -799,6 +828,7 @@ function proximo(card) {
 function desenhar() {
   observador.disconnect();
   desativar(ativo); ativo = null; pendente = null;
+  pararVideo();
   feed.innerHTML = '';
   document.body.classList.toggle('live', live);
   document.querySelectorAll('[data-modo]').forEach(b => b.classList.toggle('ativo', b.dataset.modo === modo));
@@ -862,11 +892,11 @@ function alternarLive() {
   if (!ativo || !live) return;
   const card = ativo;
   if (card.dataset.id === CARTA.id) { timerLive = setTimeout(() => proximo(card), 40e3); return; }
-  if (card._player) {
+  if (ytCard === card && ytOk) {
     try {
-      card._player.unMute(); card._player.playVideo();
-      const restante = card._player.getDuration() - card._player.getCurrentTime();
-      if (tetoLive() && card._player.getDuration() > LIVE_MAX_MIN * 60) timerLive = setTimeout(() => proximo(card), Math.min(restante, LIVE_MAX_MIN * 60) * 1000);
+      yt.unMute(); yt.playVideo();
+      const restante = yt.getDuration() - yt.getCurrentTime();
+      if (tetoLive() && yt.getDuration() > LIVE_MAX_MIN * 60) timerLive = setTimeout(() => proximo(card), Math.min(restante, LIVE_MAX_MIN * 60) * 1000);
     } catch {}
   }
   const a = card.querySelector('audio');
@@ -918,7 +948,7 @@ function ligarOlho() {
   estado.som = true; salvar(); atualizarBotaoSom();
   liveAntesDoOlho = live;
   if (!live) alternarLive();
-  else { try { ativo._player && ativo._player.unMute(); ativo._player && ativo._player.playVideo(); } catch {} }
+  else { try { if (ytCard === ativo && ytOk) { yt.unMute(); yt.playVideo(); } } catch {} }
   entrarTelaCheia();
   manterTelaAcesa();
 }
@@ -989,9 +1019,9 @@ function alternarPausa() {
   const a = ativo.querySelector('audio');
   if (a) {
     if (a.paused) { a.play().catch(() => {}); piscarIcone('▶'); } else { a.pause(); piscarIcone('⏸'); }
-  } else if (ativo._player && ativo._player.getPlayerState) {
-    if (ativo._player.getPlayerState() === 1) { ativo._player.pauseVideo(); piscarIcone('⏸'); }
-    else { ativo._player.playVideo(); piscarIcone('▶'); }
+  } else if (ytCard === ativo && ytOk) {
+    if (yt.getPlayerState() === 1) { yt.pauseVideo(); piscarIcone('⏸'); }
+    else { yt.playVideo(); piscarIcone('▶'); }
   }
 }
 document.getElementById('pausa').onclick = alternarPausa;
@@ -1157,37 +1187,51 @@ async function carregarFontes() {
   }
   lista.push(...FONTES_CULTURA, ...FONTES_EDITORIAS);
   fontes = lista;
+  ajustarRitmo();
   return fontes;
 }
 
+// Busca um canal e devolve os itens dele ja prontos (com os campos extras da fonte, ex.: "elmundo", "abas")
+async function buscarFonte(f) {
+  const corte = Date.now() - LIMITE_DIAS * 86400e3, corteCultura = Date.now() - LIMITE_DIAS_CULTURA * 86400e3;
+  const r = f.feed ? await coletarPodcast(f) : await coletarCanal(f);
+  const { nome, handle, busca, id, feed, regiao, tipo, ...extras } = f;
+  const quente = (f.abas || []).some(a => ABAS_QUENTES.includes(a));
+  const limite = (f.estante === true || f.abas) && !quente ? corteCultura : corte;
+  const lista = r.itens.filter(v => v.ts > limite)
+    .map(v => ({ ...v, ...extras, veiculo: f.nome, regiao: f.regiao || 'outros', fonte: f.tipo || 'jornal' }));
+  return { lista, status: { nome: f.nome, regiao: f.regiao || 'outros', ok: true, qtd: lista.length, canal: r.canal, uc: r.uc } };
+}
+function statusDeErro(f, e) {
+  return { nome: f.nome, regiao: f.regiao || 'outros', ok: false,
+    erro: e.name === 'TimeoutError' ? 'demorou demais' : e.name === 'TypeError' ? 'bloqueado pelo navegador' : e.message };
+}
+// junta tudo: tira repetidos, ordena do mais novo pro mais velho e respeita o teto
+function montarItens(todos) {
+  const vistos = new Set();
+  const unicos = todos.filter(v => !vistos.has(v.id) && vistos.add(v.id)).sort((a, b) => b.ts - a.ts);
+  // a cultura tem lugar reservado: sem isso, os concertos antigos seriam os primeiros a sair quando lotasse
+  const cultura = unicos.filter(cultural).slice(0, MAX_CULTURA);
+  const noticia = unicos.filter(v => !cultural(v)).slice(0, MAX_ITENS - cultura.length);
+  return cultura.concat(noticia).sort((a, b) => b.ts - a.ts);
+}
+const ordenarStatus = l => l.sort((a, b) => a.regiao.localeCompare(b.regiao) || a.nome.localeCompare(b.nome));
+
+// Busca completa (abrir o app depois de muito tempo, ou o botao ↻): todos os canais de uma vez, com a barrinha
 async function coletarTudo() {
   if (coletando) return coletando;
   coletando = (async () => {
     await carregarFontes();
-    const corte = Date.now() - LIMITE_DIAS * 86400e3, corteCultura = Date.now() - LIMITE_DIAS_CULTURA * 86400e3;
     const todos = [], status = [];
     let feitas = 0, bloqueios = 0, i = 0;
     mostrarProgresso('↻ atualizando 0/' + fontes.length);
     const trabalhador = async () => {
       while (i < fontes.length) {
         const f = fontes[i++];
-        try {
-          const r = f.feed ? await coletarPodcast(f) : await coletarCanal(f);
-          // campos extras da fonte (ex.: "elmundo") passam direto pro item
-          const { nome, handle, busca, id, feed, regiao, tipo, ...extras } = f;
-          const quente = (f.abas || []).some(a => ABAS_QUENTES.includes(a));
-          const limite = (f.estante === true || f.abas) && !quente ? corteCultura : corte;
-          const lista = r.itens.filter(v => v.ts > limite)
-            .map(v => ({ ...v, ...extras, veiculo: f.nome, regiao: f.regiao || 'outros', fonte: f.tipo || 'jornal' }));
-          todos.push(...lista);
-          status.push({ nome: f.nome, regiao: f.regiao || 'outros', ok: true, qtd: lista.length, canal: r.canal, uc: r.uc });
-        } catch (e) {
-          if (e.name === 'TypeError') bloqueios++;
-          status.push({ nome: f.nome, regiao: f.regiao || 'outros', ok: false,
-            erro: e.name === 'TimeoutError' ? 'demorou demais' : e.name === 'TypeError' ? 'bloqueado pelo navegador' : e.message });
-        }
+        try { const r = await buscarFonte(f); todos.push(...r.lista); status.push(r.status); }
+        catch (e) { if (e.name === 'TypeError') bloqueios++; status.push(statusDeErro(f, e)); }
         feitas++;
-        mostrarProgresso('↻ atualizando ' + feitas + '/' + fontes.length);
+        if (feitas % 10 === 0 || feitas === fontes.length) mostrarProgresso('↻ atualizando ' + feitas + '/' + fontes.length);
       }
     };
     await Promise.all(Array.from({ length: SIMULTANEAS }, trabalhador));
@@ -1196,21 +1240,53 @@ async function coletarTudo() {
       toast('O navegador bloqueou o YouTube. Confira se a extensão de CORS está ligada e liberada pra este site.');
       return false;
     }
-    const vistos = new Set();
-    const unicos = todos.filter(v => !vistos.has(v.id) && vistos.add(v.id)).sort((a, b) => b.ts - a.ts);
-    // a cultura tem lugar reservado: sem isso, os concertos antigos seriam os primeiros a sair quando lotasse
-    const cultura = unicos.filter(cultural).slice(0, MAX_CULTURA);
-    const noticia = unicos.filter(v => !cultural(v)).slice(0, MAX_ITENS - cultura.length);
-    acervo = {
-      itens: cultura.concat(noticia).sort((a, b) => b.ts - a.ts),
-      status: status.sort((a, b) => a.regiao.localeCompare(b.regiao) || a.nome.localeCompare(b.nome)),
-      atualizado: Date.now()
-    };
+    acervo = { itens: montarItens(todos), status: ordenarStatus(status), atualizado: Date.now() };
     await guardarAcervo(acervo);
+    ronda.porFonte = null;   // a ronda recomeca a partir do acervo novo
     return true;
   })().catch(e => { mostrarProgresso(''); toast('Não consegui atualizar: ' + e.message); return false; })
      .finally(() => { coletando = null; });
   return coletando;
+}
+
+// 🔁 A RONDA: em vez de buscar os 568 canais de uma vez a cada X minutos (um pico que esquenta), confere
+// um canal por vez, sem parar, no ritmo certo pra cada canal ser visto de 10 em 10 minutos.
+// Novidade aparece assim que chega a vez do canal dela, e o processador nunca leva um tranco.
+const ronda = { i: 0, porFonte: null, status: null, mudou: false, emVoo: 0, voltas: 0 };
+function prepararRonda() {
+  ronda.porFonte = new Map(); ronda.status = new Map();
+  for (const v of acervo.itens) { const l = ronda.porFonte.get(v.veiculo); l ? l.push(v) : ronda.porFonte.set(v.veiculo, [v]); }
+  for (const st of acervo.status) ronda.status.set(st.nome, st);
+}
+async function passoRonda() {
+  if (document.visibilityState !== 'visible' || coletando || !fontes.length || !acervo.itens.length || ronda.emVoo >= 3) return;
+  if (!ronda.porFonte) prepararRonda();
+  const f = fontes[ronda.i % fontes.length];
+  ronda.i++;
+  if (ronda.i % fontes.length === 0) ronda.voltas++;
+  ronda.emVoo++;
+  try { const r = await buscarFonte(f); ronda.porFonte.set(f.nome, r.lista); ronda.status.set(f.nome, r.status); ronda.mudou = true; }
+  catch (e) { ronda.status.set(f.nome, statusDeErro(f, e)); }
+  finally { ronda.emVoo--; }
+}
+// a cada 30 segundos junta o que a ronda trouxe; a cada volta completa, grava no banco do navegador
+let voltaGravada = 0;
+async function consolidarRonda() {
+  if (!ronda.mudou || coletando || !ronda.porFonte) return;
+  ronda.mudou = false;
+  const todos = []; for (const l of ronda.porFonte.values()) todos.push(...l);
+  acervo = { itens: montarItens(todos), status: ordenarStatus([...ronda.status.values()]), atualizado: Date.now() };
+  aplicarAcervo();
+  verificarNovas();
+  if (ronda.voltas !== voltaGravada) { voltaGravada = ronda.voltas; await guardarAcervo(acervo); }
+}
+setInterval(consolidarRonda, 30e3);
+// o ritmo se ajusta ao numero de canais: 568 canais em 10 minutos = um a cada ~1 segundo
+let ritmoRonda = null;
+function ajustarRitmo() {
+  if (!fontes.length) return;
+  clearInterval(ritmoRonda);
+  ritmoRonda = setInterval(passoRonda, Math.max(300, ATUALIZAR_MIN * 60e3 / fontes.length));
 }
 
 function aplicarAcervo() {
@@ -1259,10 +1335,9 @@ async function atualizar(forcar) {
   }
 }
 
-// Com a pagina aberta: busca novidades de tempos em tempos (e quando voce volta pra ela)
-setInterval(() => { if (document.visibilityState === 'visible') atualizar(false); }, ATUALIZAR_MIN * 60e3);
+// Voltou pro app depois de muito tempo (mais de 30 min sem ronda)? faz uma busca completa de uma vez
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && Date.now() - acervo.atualizado > ATUALIZAR_MIN * 60e3) atualizar(false);
+  if (document.visibilityState === 'visible' && Date.now() - acervo.atualizado > 30 * 60e3) atualizar(false);
 });
 
 // ⚙ status das fontes, dentro da propria pagina
@@ -1297,7 +1372,7 @@ document.getElementById('botao-live').onclick = alternarLive;
 document.getElementById('som').onclick = () => {
   estado.som = !estado.som; salvar(); atualizarBotaoSom();
   if (!ativo) return;
-  if (ativo._player && ativo._player.unMute) estado.som ? ativo._player.unMute() : ativo._player.mute();
+  if (ytCard === ativo && ytOk) estado.som ? yt.unMute() : yt.mute();
   const a = ativo.querySelector('audio');
   if (a) estado.som ? a.play().catch(() => {}) : a.pause();
 };
@@ -1312,19 +1387,6 @@ addEventListener('resize', () => {
 });
 
 modo = estado.modo;
-// 🌈 tres fundos: RGB (vivo, gamer), Aurora (calmo) e so a capa do video. O botao 🌈 troca entre eles.
-const FUNDOS = ['rgb', 'aurora', 'video'];
-const NOME_FUNDO = { rgb: '🌈 Fundo RGB', aurora: '🌌 Fundo Aurora', video: '🎞 Fundo do próprio vídeo' };
-let timerAvisoFundo;
-function aplicarFundo() { document.body.dataset.fundo = FUNDOS.includes(estado.fundo) ? estado.fundo : 'rgb'; }
-document.getElementById('fundo-modo').onclick = () => {
-  const i = FUNDOS.indexOf(document.body.dataset.fundo);
-  estado.fundo = FUNDOS[(i + 1) % FUNDOS.length]; salvar(); aplicarFundo();
-  if (coletando) return;
-  mostrarProgresso(NOME_FUNDO[estado.fundo]);
-  clearTimeout(timerAvisoFundo); timerAvisoFundo = setTimeout(() => { if (!coletando) mostrarProgresso(''); }, 1800);
-};
-aplicarFundo();
 atualizarBotaoSom();
 iniciar();
 </script>
