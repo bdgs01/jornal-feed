@@ -133,6 +133,7 @@
   body.olho #feed { overflow: hidden; }
   body.olho #topo, body.olho #selo-live, body.olho #progresso, body.olho #toast, body.olho #icone-play, body.olho #painel, body.olho .info { display: none !important; }
   body.olho #novas.mostrar { z-index: 31; opacity: 1; pointer-events: auto; cursor: pointer; }
+  .chip.prime { border-color: rgba(232,185,49,.55); }
   .chip.olho { border-color: rgba(120,200,255,.55); }
   /* o cadeado de saida do Olho: aparece com 10 toques, some sozinho em 5 segundos */
   #cadeado { display: none; position: fixed; z-index: 33; left: 50%; top: 50%; width: 104px; height: 104px; margin: -52px 0 0 -52px;
@@ -177,6 +178,7 @@
   <button class="chip" data-modo="tudo">Tudo</button>
   <button class="chip" data-modo="breaking">⚡ Breaking News</button>
   <button class="chip" data-modo="vertical">📱 Todos Curtos</button>
+  <button class="chip prime" data-modo="prime">⏱️ Prime</button>
   <button class="chip" data-modo="brasil">🇧🇷 Brasil</button>
   <button class="chip" data-modo="brzao">BRzão</button>
   <button class="chip" data-modo="poder">🏛️ Brasília</button>
@@ -527,7 +529,7 @@ const SIMULTANEAS = 6;           // quantas fontes busca ao mesmo tempo
 const TEMPO_LIMITE_MS = 15000;   // desiste de uma busca que demora mais que isso
 // ===========================================
 
-const BANDEIRA = { cultura: '📚', classica: '🎻', longos: '🎼', pensar: '🦉', dsac: '🎁', futebol: '⚽', politica: '🌍', intelecto: '🧠', curiosidades: '🔎', brasil: '🇧🇷', estados: '📍', poder: '🏛️', eua: '🇺🇸', china: '🇨🇳', russia: '🇷🇺', europa: '🇪🇺', latam: '🌎', outros: '🌍' };
+const BANDEIRA = { prime: '⏱️', cultura: '📚', classica: '🎻', longos: '🎼', pensar: '🦉', dsac: '🎁', futebol: '⚽', politica: '🌍', intelecto: '🧠', curiosidades: '🔎', brasil: '🇧🇷', estados: '📍', poder: '🏛️', eua: '🇺🇸', china: '🇨🇳', russia: '🇷🇺', europa: '🇪🇺', latam: '🌎', outros: '🌍' };
 const CRONOLOGICOS = [...document.querySelectorAll('[data-modo]')].map(b => b.dataset.modo);   // todas as abas
 const CHAVE = 'jornalfeed:v2';
 
@@ -592,6 +594,7 @@ function haQuanto(ts) {
 function cultural(v) { return v.estante === true || !!v.abas; }
 function abasDe(v) { const a = v.abas || [], x = ABAS_EXTRA[v.veiculo]; return x ? a.concat(x) : a; }
 function passa(v, m) {
+  if (m === 'prime') return false;   // o ⏱️ Prime tem acervo proprio, separado de tudo
   // 📱 Todos Curtos: todo video vertical de todas as fontes (noticia, estados, Brasilia, cultura, Dsac), do mais novo pro mais velho
   if (m === 'vertical') return v.tipo === 'curto';
   // BRzão: todo canal brasileiro (noticia, estados, Brasilia e a cultura brasileira), so video curto. O Dsac fica de fora: presente nao se mistura
@@ -628,6 +631,12 @@ function gerar(n, m, fila) {
     const lida = estado.vistos[CARTA.id];
     if (!lida || Date.now() - lida > 7 * 86400e3) saida.push(CARTA.id);
   }
+  // ⏱️ Prime: sem ordem de tempo. Sorteia entre os curtos que voce nunca viu (nem no Prime, nem nas outras abas)
+  if (m === 'prime') {
+    const ineditos = prime.itens.filter(v => !prime.vistos.has(v.yt) && !estado.vistos[v.yt] && !naFila.has(v.id));
+    for (let i = ineditos.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ineditos[i], ineditos[j]] = [ineditos[j], ineditos[i]]; }
+    return ineditos.slice(0, n).map(v => v.id);
+  }
   const livres = itens.filter(v => passa(v, m) && !naFila.has(v.id)).sort((a, b) => b.ts - a.ts);
   const ordenados = livres.filter(v => !estado.vistos[v.id]).concat(livres.filter(v => estado.vistos[v.id]));
   return saida.concat(ordenados.slice(0, n).map(v => v.id));
@@ -651,18 +660,19 @@ function montarCard(v, pos) {
   c.className = 'card ' + v.tipo;
   c.dataset.pos = pos;
   c.dataset.id = v.id;
+  c.dataset.yt = v.yt || v.id;
   const tipoIcone = { tv: '📺', radio: '📻', poder: '', jornal: '📰' }[v.fonte] || '';
   const nota = v.nota && modo === 'dsac' ? `<div class="nota">🎁 ${esc(v.nota)}</div>` : '';
   const info = `<div class="info"><span class="selo"><span class="bandeira">${BANDEIRA[v.regiao] || '🌍'}</span>${esc(v.veiculo)} ${tipoIcone}</span>
-                <span class="quando">${haQuanto(v.ts)}</span><div class="titulo">${esc(v.titulo)}</div>${nota}</div>`;
+                <span class="quando">${v.ts ? haQuanto(v.ts) : ''}</span><div class="titulo">${esc(v.titulo)}</div>${nota}</div>`;
   if (v.tipo === 'carta') {
     c.innerHTML = htmlCarta() + '<div class="toque"></div>';
   } else if (v.tipo === 'audio') {
     c.innerHTML = `<div class="palco"><div class="ondas"><i></i><i></i><i></i><i></i><i></i></div>
                    <audio controls preload="none" src="${esc(v.audio)}"></audio></div>${info}<div class="toque"></div>`;
   } else {
-    const thumbHQ = `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`;
-    const thumb = v.tipo === 'curto' ? `https://i.ytimg.com/vi/${v.id}/oar2.jpg` : thumbHQ;
+    const thumbHQ = `https://i.ytimg.com/vi/${v.yt || v.id}/hqdefault.jpg`;
+    const thumb = v.tipo === 'curto' ? `https://i.ytimg.com/vi/${v.yt || v.id}/oar2.jpg` : thumbHQ;
     c.innerHTML = `<div class="palco"><img loading="lazy" src="${thumb}" onerror="this.onerror=null;this.src='${thumbHQ}'" alt="">
                    </div>${info}<div class="toque"></div>`;
   }
@@ -710,14 +720,14 @@ addEventListener('resize', () => { if (tela.classList.contains('mostrar')) posic
 
 function criarPlayer(v) {
   yt = new YT.Player('tela-alvo', {
-    videoId: v.id,
+    videoId: v.yt || v.id,
     playerVars: { autoplay: 1, mute: estado.som ? 0 : 1, playsinline: 1, rel: 0, controls: 0, iv_load_policy: 3,
                   fs: 0, disablekb: 1, cc_load_policy: 0, loop: 0, origin: location.origin },
     events: {
       onReady: e => {
         ytOk = true;
         estado.som ? e.target.unMute() : e.target.mute();
-        if (ytCard && ytCard.dataset.id !== v.id) e.target.loadVideoById(ytCard.dataset.id); else e.target.playVideo();
+        if (ytCard && ytCard.dataset.yt !== (v.yt || v.id)) e.target.loadVideoById(ytCard.dataset.yt); else e.target.playVideo();
       },
       onStateChange: e => {
         const card = ytCard;
@@ -735,7 +745,7 @@ function criarPlayer(v) {
         if (live) { setTimeout(() => proximo(card), 1200); return; }
         const b = document.createElement('div');
         b.className = 'bloqueado';
-        b.innerHTML = `<p>O dono deste vídeo não deixa tocar fora do YouTube.<br><br><a href="https://www.youtube.com/watch?v=${esc(card.dataset.id)}" target="_blank">Abrir no YouTube</a></p>`;
+        b.innerHTML = `<p>O dono deste vídeo não deixa tocar fora do YouTube.<br><br><a href="https://www.youtube.com/watch?v=${esc(card.dataset.yt)}" target="_blank">Abrir no YouTube</a></p>`;
         card.querySelector('.palco').appendChild(b);
       }
     }
@@ -745,7 +755,7 @@ function tocarVideo(card, v) {
   ytCard = card; ytUltimo = 0;
   if (!yt) { criarPlayer(v); }
   else if (ytOk) {
-    try { estado.som ? yt.unMute() : yt.mute(); yt.loadVideoById(v.id); } catch {}
+    try { estado.som ? yt.unMute() : yt.mute(); yt.loadVideoById(v.yt || v.id); } catch {}
   }
   // som barrado pelo navegador: toca mudo em vez de ficar parado
   setTimeout(() => {
@@ -788,6 +798,7 @@ function ativar(card) {
   aliviarMiniaturas(f.indice);
 
   const v = porId[card.dataset.id];
+  if (v.prime) marcarPrimeVisto(v.yt);
   if (v.tipo === 'carta') {   // no Live, a carta fica 40 segundos na tela
     pararVideo();
     if (live) timerLive = setTimeout(() => proximo(card), 40e3);
@@ -857,6 +868,7 @@ function trocarModo(m) {
   modo = estado.modo = m;
   if (CRONOLOGICOS.includes(m)) reiniciarCrono(m);
   desenhar();
+  if (m === 'prime') avisarPrime();
 }
 
 // ---------- Breaking News e El Mundo ----------
@@ -1311,6 +1323,7 @@ async function iniciar() {
     const conhecidas = new Set(acervo.status.map(st => st.nome));
     fonteNova = (await carregarFontes()).some(f => !conhecidas.has(f.nome));
   } catch {}
+  iniciarPrime();
   if (fonteNova || Date.now() - acervo.atualizado > 10 * 60e3) await atualizar(fonteNova);
 }
 
@@ -1340,6 +1353,145 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && Date.now() - acervo.atualizado > 30 * 60e3) atualizar(false);
 });
 
+
+// ================= ⏱️ PRIME =================
+// O filé, sem relógio: curtos brasileiros de informação, cultura, ciência e jornalismo especial.
+// Feed separado de tudo: acervo próprio, busca própria, e nunca repete um vídeo (nem no Prime, nem do que você já viu nas outras abas).
+// Usa os mesmos canais do app (pelo nome) e guarda os vídeos pra sempre: quanto mais tempo passa, maior fica.
+const PRIME_CANAIS = [
+  // jornalismo especial e explicadores
+  'BBC News Brasil', 'DW Brasil', 'Nexo Jornal', 'Revista piauí', 'Agência Pública', 'Roda Viva', 'Canal Meio', 'Xadrez Verbal', 'Petit Journal',
+  // ciência
+  'Ciência Todo Dia', 'Manual do Mundo', 'Nerdologia', 'Space Today', 'Atila Iamarino', 'Física e Afins', 'Pirula', 'Ciência Sem Fim',
+  'Pesquisa FAPESP', 'Superinteressante', 'Jornal da USP', 'Museu do Amanhã', 'Instituto Butantan', 'Fiocruz', 'Nunca Vi 1 Cientista',
+  'Olá, Ciência!', 'Instituto Serrapilheira', 'Mistérios do Espaço', 'Agência Espacial Brasileira', 'INPE', 'Drauzio Varella', 'Academia Brasileira de Ciências',
+  // cultura, história e pensamento
+  'Canal Futura', 'Café Filosófico', 'Casa do Saber', 'Fronteiras do Pensamento', 'Leandro Karnal', 'Clóvis de Barros Filho', 'Mario Sergio Cortella',
+  'Lúcia Helena Galvão', 'Christian Dunker', 'Viviane Mosé', 'Luiz Felipe Pondé', 'Ler Antes de Morrer', 'Tatiana Feltrin', 'Pipoca e Nanquim', 'Companhia das Letras',
+  'Buenas Ideias', 'Professor HOC', 'Leitura ObrigaHISTÓRIA', 'Canal Nostalgia', 'Aviões e Músicas', 'IPHAN', 'Itaú Cultural', 'Museu da Língua Portuguesa',
+  'Canal Curta!', 'SescTV', 'MASP', 'Pinacoteca de São Paulo', 'Instituto Moreira Salles', 'Osesp'
+];
+const PRIME_RSS_MIN = 30;        // novidades do Prime: confere cada canal de 30 em 30 min
+const PRIME_FUNDO_DIAS = 7;      // a "pescaria funda" (a aba Shorts inteira do canal) se repete uma vez por semana
+const CHAVE_PRIME_VISTOS = 'jornalfeed:prime-vistos';
+const prime = { itens: [], porYt: new Set(), fontes: [], rssEm: {}, fundoEm: {}, vistos: new Set(lerLocal(CHAVE_PRIME_VISTOS, [])), rodando: false };
+
+let timerPrimeVistos = null;
+function marcarPrimeVisto(yt) {
+  prime.vistos.add(yt);
+  if (!timerPrimeVistos) timerPrimeVistos = setTimeout(() => { timerPrimeVistos = null; gravarLocal(CHAVE_PRIME_VISTOS, [...prime.vistos]); }, 4000);
+}
+function primeIneditos() { return prime.itens.filter(v => !prime.vistos.has(v.yt) && !estado.vistos[v.yt]).length; }
+let timerAvisoPrime;
+function avisarPrime() {
+  if (coletando) return;
+  const n = primeIneditos();
+  mostrarProgresso(prime.itens.length ? '⏱️ ' + n.toLocaleString('pt-BR') + ' vídeos inéditos no Prime' : '⏱️ Montando o Prime pela primeira vez...');
+  clearTimeout(timerAvisoPrime); timerAvisoPrime = setTimeout(() => { if (!coletando) mostrarProgresso(''); }, 2600);
+}
+
+function guardarNoPrime(f, lista) {
+  let novos = 0;
+  for (const x of lista) {
+    if (!x.yt || prime.porYt.has(x.yt)) continue;
+    const v = { id: 'p:' + x.yt, yt: x.yt, tipo: 'curto', titulo: x.titulo || '', ts: x.ts || 0, veiculo: f.nome, regiao: 'prime', fonte: f.tipo || 'jornal', prime: true };
+    prime.itens.push(v); prime.porYt.add(x.yt); porId[v.id] = v; novos++;
+  }
+  return novos;
+}
+
+// Le a aba "Shorts" do canal: traz uns 50 curtos de uma vez, de qualquer epoca (o RSS so traz os 15 ultimos)
+function extrairShorts(html) {
+  const achados = new Map();
+  let dados = null;
+  const m = html.match(/var ytInitialData\s*=\s*(\{[\s\S]*?\});\s*<\/script>/);
+  if (m) { try { dados = JSON.parse(m[1]); } catch {} }
+  if (!dados) {   // versao do celular: os dados vem como texto com \x escapado
+    const m2 = html.match(/var ytInitialData\s*=\s*'([\s\S]*?)';/);
+    if (m2) { try { dados = JSON.parse(JSON.parse('"' + m2[1].replace(/\\x([0-9a-fA-F]{2})/g, '\\u00$1').replace(/\\'/g, "'") + '"')); } catch {} }
+  }
+  const acharChave = (o, chave) => {
+    if (!o || typeof o !== 'object') return null;
+    if (o[chave]) return o[chave];
+    for (const k in o) { const r = acharChave(o[k], chave); if (r) return r; }
+    return null;
+  };
+  const andar = o => {
+    if (!o || typeof o !== 'object') return;
+    if (Array.isArray(o)) { for (const x of o) andar(x); return; }
+    if (o.shortsLockupViewModel) {
+      const vm = o.shortsLockupViewModel, ep = acharChave(vm, 'reelWatchEndpoint');
+      const titulo = (vm.overlayMetadata && vm.overlayMetadata.primaryText && vm.overlayMetadata.primaryText.content) || '';
+      if (ep && ep.videoId) achados.set(ep.videoId, titulo);
+      return;
+    }
+    if (o.reelItemRenderer && o.reelItemRenderer.videoId) {
+      const r = o.reelItemRenderer;
+      achados.set(r.videoId, (r.headline && r.headline.simpleText) || '');
+      return;
+    }
+    for (const k in o) andar(o[k]);
+  };
+  if (dados) andar(dados);
+  if (!achados.size) {   // plano B: so os IDs, direto no texto da pagina
+    const limpo = html.replace(/\\x22/g, '"').replace(/\\x7b/g, '{').replace(/\\x7d/g, '}').replace(/\\x3a/g, ':');
+    for (const x of limpo.matchAll(/"reelWatchEndpoint":\{"videoId":"([\w-]{11})"/g)) if (!achados.has(x[1])) achados.set(x[1], '');
+  }
+  return [...achados].map(([yt, titulo]) => ({ yt, titulo }));
+}
+
+async function primeRSS(f) {
+  const r = lerFeedYouTube(await baixar(feedYT('playlist_id=UUSH' + f.id.slice(2))));
+  return r.itens.map(v => ({ yt: v.id, titulo: v.titulo, ts: v.ts }));
+}
+async function primeFundo(f) {
+  return extrairShorts(await baixar('https://www.youtube.com/channel/' + f.id + '/shorts?app=desktop&hl=pt'));
+}
+
+async function salvarPrime() {
+  await gravarBanco('prime', { itens: prime.itens, rssEm: prime.rssEm, fundoEm: prime.fundoEm });
+}
+
+// Busca do Prime: um canal por vez, com pausa entre eles, pra nunca pesar
+async function rodarPrime() {
+  if (prime.rodando || document.visibilityState !== 'visible') return;
+  prime.rodando = true;
+  try {
+    let feitos = 0, mudou = 0;
+    for (const f of prime.fontes) {
+      const agora = Date.now();
+      const querRSS = agora - (prime.rssEm[f.nome] || 0) > PRIME_RSS_MIN * 60e3;
+      const querFundo = agora - (prime.fundoEm[f.nome] || 0) > PRIME_FUNDO_DIAS * 86400e3;
+      if (!querRSS && !querFundo) continue;
+      if (querRSS) { try { mudou += guardarNoPrime(f, await primeRSS(f)); prime.rssEm[f.nome] = agora; } catch {} }
+      if (querFundo) { try { const l = await primeFundo(f); if (l.length) { mudou += guardarNoPrime(f, l); prime.fundoEm[f.nome] = agora; } } catch {} }
+      feitos++;
+      if (modo === 'prime' && !coletando) mostrarProgresso('⏱️ Prime: ' + prime.itens.length.toLocaleString('pt-BR') + ' curtos guardados');
+      // o Prime estava vazio na tela? assim que chegam os primeiros videos, ele aparece
+      if (modo === 'prime' && !feed.children.length && primeIneditos()) trocarModo('prime');
+      if (feitos % 8 === 0) await salvarPrime();
+      await esperar(1200);
+    }
+    if (mudou) await salvarPrime();
+    if (modo === 'prime' && !coletando) setTimeout(() => { if (!coletando) mostrarProgresso(''); }, 1500);
+  } finally { prime.rodando = false; }
+}
+
+async function iniciarPrime() {
+  const guardado = await lerBanco('prime');
+  if (guardado && guardado.itens) {
+    prime.rssEm = guardado.rssEm || {}; prime.fundoEm = guardado.fundoEm || {};
+    for (const v of guardado.itens) if (!prime.porYt.has(v.yt)) { prime.itens.push(v); prime.porYt.add(v.yt); porId[v.id] = v; }
+  }
+  try { await carregarFontes(); } catch {}
+  const porNome = new Map(fontes.map(f => [f.nome, f]));
+  prime.fontes = PRIME_CANAIS.map(n => porNome.get(n)).filter(f => f && f.id);
+  if (modo === 'prime') trocarModo('prime');
+  rodarPrime();
+}
+setInterval(rodarPrime, 5 * 60e3);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') rodarPrime(); });
+
 // ⚙ status das fontes, dentro da propria pagina
 const NOMES_REGIAO = {
   brasil: '🇧🇷 Brasil', estados: '📍 Estados', poder: '🏛️ Brasília', eua: '🇺🇸 Estados Unidos', china: '🇨🇳 China',
@@ -1358,7 +1510,10 @@ function abrirStatus() {
   painel.querySelector('.caixa').innerHTML = '<p><a href="#" id="fechar-status">← voltar pro feed</a></p>'
     + '<h2>Fontes: ' + ok + ' de ' + acervo.status.length + ' funcionando</h2>'
     + '<p class="linha">Última atualização: ' + (acervo.atualizado ? new Date(acervo.atualizado).toLocaleString('pt-BR') : 'nunca')
-    + ' · ' + acervo.itens.length + ' itens no acervo</p>' + (blocos || '<p class="linha">Ainda não buscou nada.</p>');
+    + ' · ' + acervo.itens.length + ' itens no acervo</p>'
+    + '<h3>⏱️ Prime</h3><p class="linha">' + prime.fontes.length + ' canais · ' + prime.itens.length + ' curtos guardados · '
+    + primeIneditos() + ' que você nunca viu · ' + prime.vistos.size + ' já vistos</p>'
+    + (blocos || '<p class="linha">Ainda não buscou nada.</p>');
   painel.classList.add('mostrar');
   document.getElementById('fechar-status').onclick = e => { e.preventDefault(); painel.classList.remove('mostrar'); };
 }
