@@ -179,6 +179,7 @@
   <button class="chip" data-modo="breaking">⚡ Breaking News</button>
   <button class="chip" data-modo="vertical">📱 Todos Curtos</button>
   <button class="chip prime" data-modo="prime">⏱️ Prime</button>
+  <button class="chip prime" data-modo="livros">📖 Livros</button>
   <button class="chip" data-modo="brasil">🇧🇷 Brasil</button>
   <button class="chip" data-modo="brzao">BRzão</button>
   <button class="chip" data-modo="poder">🏛️ Brasília</button>
@@ -529,7 +530,7 @@ const SIMULTANEAS = 6;           // quantas fontes busca ao mesmo tempo
 const TEMPO_LIMITE_MS = 15000;   // desiste de uma busca que demora mais que isso
 // ===========================================
 
-const BANDEIRA = { prime: '⏱️', cultura: '📚', classica: '🎻', longos: '🎼', pensar: '🦉', dsac: '🎁', futebol: '⚽', politica: '🌍', intelecto: '🧠', curiosidades: '🔎', brasil: '🇧🇷', estados: '📍', poder: '🏛️', eua: '🇺🇸', china: '🇨🇳', russia: '🇷🇺', europa: '🇪🇺', latam: '🌎', outros: '🌍' };
+const BANDEIRA = { prime: '⏱️', livros: '📖', cultura: '📚', classica: '🎻', longos: '🎼', pensar: '🦉', dsac: '🎁', futebol: '⚽', politica: '🌍', intelecto: '🧠', curiosidades: '🔎', brasil: '🇧🇷', estados: '📍', poder: '🏛️', eua: '🇺🇸', china: '🇨🇳', russia: '🇷🇺', europa: '🇪🇺', latam: '🌎', outros: '🌍' };
 const CRONOLOGICOS = [...document.querySelectorAll('[data-modo]')].map(b => b.dataset.modo);   // todas as abas
 const CHAVE = 'jornalfeed:v2';
 
@@ -594,7 +595,7 @@ function haQuanto(ts) {
 function cultural(v) { return v.estante === true || !!v.abas; }
 function abasDe(v) { const a = v.abas || [], x = ABAS_EXTRA[v.veiculo]; return x ? a.concat(x) : a; }
 function passa(v, m) {
-  if (m === 'prime') return false;   // o ⏱️ Prime tem acervo proprio, separado de tudo
+  if (m === 'prime' || m === 'livros') return false;   // ⏱️ Prime e 📖 Livros tem acervo proprio, separado de tudo
   // 📱 Todos Curtos: todo video vertical de todas as fontes (noticia, estados, Brasilia, cultura, Dsac), do mais novo pro mais velho
   if (m === 'vertical') return v.tipo === 'curto';
   // BRzão: todo canal brasileiro (noticia, estados, Brasilia e a cultura brasileira), so video curto. O Dsac fica de fora: presente nao se mistura
@@ -637,7 +638,9 @@ function gerar(n, m, fila) {
     for (let i = ineditos.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ineditos[i], ineditos[j]] = [ineditos[j], ineditos[i]]; }
     return ineditos.slice(0, n).map(v => v.id);
   }
-  const livres = itens.filter(v => passa(v, m) && !naFila.has(v.id)).sort((a, b) => b.ts - a.ts);
+  // 📖 Livros: acervo proprio, mas a mesma regra do Breaking (mais novo primeiro, o que ja viu vai pro fim)
+  const base = m === 'livros' ? livrosItens() : itens.filter(v => passa(v, m));
+  const livres = base.filter(v => !naFila.has(v.id)).sort((a, b) => b.ts - a.ts);
   const ordenados = livres.filter(v => !estado.vistos[v.id]).concat(livres.filter(v => estado.vistos[v.id]));
   return saida.concat(ordenados.slice(0, n).map(v => v.id));
 }
@@ -875,7 +878,7 @@ function trocarModo(m) {
 // Toda vez que entra num deles (ou abre o app), a fila recomeca do mais novo
 function reiniciarCrono(m) {
   let marco = 0;
-  for (const v of itens) if (passa(v, m) && v.ts > marco) marco = v.ts;
+  for (const v of (m === 'livros' ? livrosItens() : itens)) if ((m === 'livros' || passa(v, m)) && v.ts > marco) marco = v.ts;
   estado.filas[m] = { ordem: [], indice: 0, marco };
   esconderNovas();
 }
@@ -884,7 +887,7 @@ function esconderNovas() { botaoNovas.classList.remove('mostrar'); }
 function verificarNovas() {
   const f = estado.filas[modo];
   if (!CRONOLOGICOS.includes(modo) || !f) return esconderNovas();
-  const n = itens.filter(v => passa(v, modo) && v.ts > (f.marco || 0) && !estado.vistos[v.id]).length;
+  const n = (modo === 'livros' ? livrosItens() : itens.filter(v => passa(v, modo))).filter(v => v.ts > (f.marco || 0) && !estado.vistos[v.id]).length;
   if (!n) return esconderNovas();
   botaoNovas.textContent = '⚡ ' + n + (n === 1 ? ' novidade' : ' novidades') + ' · toque pra ver';
   botaoNovas.classList.add('mostrar');
@@ -1324,6 +1327,7 @@ async function iniciar() {
     fonteNova = (await carregarFontes()).some(f => !conhecidas.has(f.nome));
   } catch {}
   iniciarPrime();
+  iniciarLivros();
   if (fonteNova || Date.now() - acervo.atualizado > 10 * 60e3) await atualizar(fonteNova);
 }
 
@@ -1492,6 +1496,212 @@ async function iniciarPrime() {
 setInterval(rodarPrime, 5 * 60e3);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') rodarPrime(); });
 
+
+// ================= 📖 LIVROS =================
+// Feed separado de tudo, so de canais brasileiros de livros (editoras, booktubers, livrarias, literatura, religiosos tambem).
+// So curtos, sempre do mais novo pro mais velho, com aviso de novidades igual o Breaking.
+// Busca propria: um canal por vez, sem pico, cada canal conferido de 10 em 10 minutos.
+const FONTES_LIVROS = [
+  {"nome":"O Grande Livro","id":"UCBVGnvEx8YhdvSjvULuYVfw"},
+  {"nome":"LER ATÉ AMANHECER","id":"UCKQ9Zvs6y7kRUpfMs5PPanQ"},
+  {"nome":"Bel Rodrigues","id":"UCb1prWGgxoiUDlHr6ymRQOw"},
+  {"nome":"Ler Antes de Morrer","id":"UCTubbc8ei3JfOBbicSJYPfQ"},
+  {"nome":"Quadrinhos na Sarjeta","id":"UC34RhwFiRdaXbWokrVPnmhw"},
+  {"nome":"QuadrinhoZ","id":"UC3YaHaO6OUYdEFMrIPdUMnQ"},
+  {"nome":"Paola Aleksandra","id":"UClb_3yTY2fUqk9cwqEBXrqw"},
+  {"nome":"Fafá conta histórias","id":"UC9fxSdFjcz5QWDEhYCk_k1w"},
+  {"nome":"PAM GONÇALVES","id":"UC3kfc-8i69ak-J3GLpwJwlw"},
+  {"nome":"O Cangaço na Literatura","id":"UCCW4a4XvhekadUvjGbgYYbw"},
+  {"nome":"Livraria em Casa","id":"UCJFMyGShAhvXEcNQC6vXirw"},
+  {"nome":"Ju Cirqueira","id":"UCofOk9cYaRN77mZKRuWz0JQ"},
+  {"nome":"BV Books Editora","id":"UCTVVPrG9aH7nciBZmtQnP6Q"},
+  {"nome":"livresenhas","id":"UCviw55Lf3v1zEemMlCu6OfQ"},
+  {"nome":"Tatiany Leite do @Vá ler um Livro","id":"UCS5a1_ESDuZm8pCZIbavNmQ"},
+  {"nome":"Literature-se","id":"UCS3qz49phk9d9fnEcTPVbcg"},
+  {"nome":"Clube de Literatura Clássica","id":"UCJQNkal7JVc5NjNMoywq5RQ"},
+  {"nome":"Profª Jessyca Ramalho","id":"UCSpvdgeqaV6PZCtMcm_8cOg"},
+  {"nome":"Duda Menezes","id":"UC_DEsOhuCBn0d0teuJmPuuA"},
+  {"nome":"Estante Cósmica","id":"UCBzhTglq26CbJg_uC_CAWvw"},
+  {"nome":"Editora Central Gospel","id":"UCX7NanXuWgpdvLx8qTndgng"},
+  {"nome":"Planeta de Livros Brasil","id":"UCqLpSeS-N7XDLkyta9QjHbw"},
+  {"nome":"Editora Moderna","id":"UCVT5xOhIanHJlHyHEq5lG3w"},
+  {"nome":"Entre os Livros","id":"UCajn2OEbfRmdHaEM_h_q6JA"},
+  {"nome":"Rodrigo Villela - Leia Para Viver","id":"UC4Qmgf6yFbIBuI_2x1H7TzQ"},
+  {"nome":"Paulus Editora","id":"UC3CpceC7rJ8p8VgmPXnqzEA"},
+  {"nome":"Editora Logos","id":"UC6E3_zePTA_kDmVm-5zzPqA"},
+  {"nome":"Stephen King Book Club","id":"UCAK49PjWJweW9DQ0inu1n0w"},
+  {"nome":"Comix Zone","id":"UCxgdUtxZZS_A-YXHmkz-FDw"},
+  {"nome":"🍂 melina souza","id":"UCIuUJ_UgP-OB2kK8x0J20iA"},
+  {"nome":"Estante Q Fala","id":"UCvx_PkJk29iGOvDPUUO2ykw"},
+  {"nome":"HORA DA RESENHA","id":"UCKt3tiC0ICQ5L1VSKlxsx2A"},
+  {"nome":"Gico HQ","id":"UCWFEBQpzUo4MhFQdgv5p9eQ"},
+  {"nome":"Editora Sextante","id":"UCNYGdD0HJa-jlSH-J4ui92Q"},
+  {"nome":"Estante do Paulo | Clube de leitura 📚","id":"UC-GuQ9EnVX1unzbQHNdTS6Q"},
+  {"nome":"Patricia Lima","id":"UCqjiyXfTOseluyJekVm9_PQ"},
+  {"nome":"Domínio Público Audiolivros","id":"UCtj6hBwSioIB4jzyd1Yg31A"},
+  {"nome":"Dentro da História","id":"UC5tGgCqBPE7W38_USkBrw6Q"},
+  {"nome":"Caravelas","id":"UCCY2FmlpcA5E9J_XGRyHR5g"},
+  {"nome":"The Audiobook's Society","id":"UCDgmF6-p1L-XTZWDfV8uNHg"},
+  {"nome":"Gui Galino | Clube da Bíblia","id":"UCoawa0eYoBArlxk51uhQxQw"},
+  {"nome":"Troll dos Livros","id":"UCW_le7FU4vEuWkQA6xFWpQw"},
+  {"nome":"Bel Coimbra | Literatura Infantil","id":"UCH_I_T855oMXOFzup7hN7Qw"},
+  {"nome":"Laura Amorim [Livros]","id":"UCx-FATyAXLYaSYKBbUNlgSA"},
+  {"nome":"Entre Mundos e Páginas","id":"UCsvWOidK_3X8NBMY8J8taVA"},
+  {"nome":"Almenara Editorial - Canal Oficial","id":"UCwApDU7nuf3NsvY7zlukXaw"},
+  {"nome":"bruna e livros","id":"UCV2pWTsRtPN565fzTgD1YOw"},
+  {"nome":"Clube Católico","id":"UCrV7r4VRyBygzsrk3CGxkhw"},
+  {"nome":"Anderson Valadares","id":"UCkg7Y1lvHEL5kCACvxZKVqQ"},
+  {"nome":"Cibele Laura 📚 Clube do Livro 📕","id":"UCWOr0xH1mSkaZ16yK6f69tQ"},
+  {"nome":"Editora Impacto","id":"UCWnUECoASRS87enc1kwflTA"},
+  {"nome":"Tamara Dantas","id":"UCnNkntrcxYT--U0SxCIqHoQ"},
+  {"nome":"Gabrielli Junkes | livros e opiniões","id":"UCZDB-zI6eUQkFnuJDcDFYtA"},
+  {"nome":"Ennzo Piacentini (meninodoslivros)","id":"UC4pQiOUFOuwlCQEFDV2796A"},
+  {"nome":"Clube do Livro Peculiar","id":"UCgtq_tKnFFQyJ-7j0yr9utg"},
+  {"nome":"DarkSide® Books","id":"UCm64lVqhs1f7utsEdFxqioQ"},
+  {"nome":"Carolina Michelini | Clube de Leitura Ler-Se","id":"UCjVR9tF0uf0l9vYTLG5HY6w"},
+  {"nome":"Crônicas Hiborianas","id":"UCRMyo5pyep5I-w9KJLoPFPg"},
+  {"nome":"Eduardo Spohr","id":"UC14f7iwkOO_JwrO7AyZ4iTw"},
+  {"nome":"Monica Alvares","id":"UCLJuukAp5ucpZZ7PUW8JBLw"},
+  {"nome":"Ket - Arabesqueando","id":"UChT_8CH2EAZTTtrbOFuEzyg"},
+  {"nome":"Editora e Livraria Sêfer","id":"UCj3D_C5rlTnf7elmLuVXFkQ"},
+  {"nome":"Sonho de Estante","id":"UC18OVCO_jVXP3FZ4yLJhmNQ"},
+  {"nome":"PROJETO LÊ PRA MIM ?","id":"UCpYVnPV4NADo4tgJzTIufPw"},
+  {"nome":"Bianca Jung","id":"UCzBkW1jrvDkFl-G3-hBTWGw"},
+  {"nome":"Literatura Fora da Escola","id":"UCpEaASMYc-FyhgNZjEcl08A"},
+  {"nome":"Os Livros Livram","id":"UCfoxTVIS8cBvfG9Uj2purLA"},
+  {"nome":"Editora Vozes","id":"UC3A2MWG9j1yEG6BHelSW5pA"},
+  {"nome":"Camelot Editora","id":"UCZu3sxMtdWNJfpnyrskzH3w"},
+  {"nome":"HQ: Tudo o que você precisa saber","id":"UC_gy4RrAAqs4YdWg7zeVQbw"},
+  {"nome":"Editora Aleph","id":"UCp2EbflRtJpyffGMtLYZi9A"},
+  {"nome":"Skeelo","id":"UCG82g5SL75TfdejeU0fxMgg"},
+  {"nome":"Ana Beatriz","id":"UCHFpQ5wPD-GQrNPEGBPQZrw"},
+  {"nome":"Livros da Tuca","id":"UCgctrzxHzPci4lUOaIeCntg"},
+  {"nome":"São Tantos Livros para Ler","id":"UCp2clrJg57hmRT1krRlfOjg"},
+  {"nome":"Rafael Silva","id":"UClgYLoeTsNyg9ZEMj0sDO3A"},
+  {"nome":"Quatro Cinco Um","id":"UCarGx9pvTBuQtJC9TyuWtAw"},
+  {"nome":"Richard, Livros e Vlogs","id":"UCc16f8HsR9fMP76byRlBoGQ"},
+  {"nome":"Luara França | Livros","id":"UClgjYFtZju_P5P8NO91KCcg"},
+  {"nome":"Amanda Maciel","id":"UCFASP7dbfkt2I3jy8tHNLlw"},
+  {"nome":"Editora Jesus","id":"UCLA4W7379AebzkNs0Hrbmag"},
+  {"nome":"Livraria 100% Cristão","id":"UCnja221b6dDt7FHsqB7m8zA"},
+  {"nome":"Ana Carolina Wagner","id":"UCD-w2OH-hCH2aVqFCnKJOHQ"},
+  {"nome":"Biblioteca Móvel","id":"UCoWV7ECs0e-GpfFRdy52dTQ"},
+  {"nome":"Livros para Empreendedores","id":"UCEGdOQRi2vNc-HWRUhascKA"},
+  {"nome":"Editora Mizuno","id":"UCp1kcwXbIFELanA_2zZ98ag"},
+  {"nome":"Café com Nat","id":"UCgqJrvTSvo8tO9PphaDWKcQ"},
+  {"nome":"Book's Anatomy - por Jamile","id":"UCtg6-ujw-QxBSRU3JqhJPXw"},
+  {"nome":"Livraneios","id":"UCvwmPz-Pl-aSi-dhk4LgTpg"},
+  {"nome":"Jéssica Pertile","id":"UCzURQM89wTtvPuLIIWpPQBQ"},
+  {"nome":"Editora Hagnos","id":"UCkW75zBEUbn0-WN7WFerNLg"},
+  {"nome":"Editora Vento Sul","id":"UC7VrUWYhotZvt4ROqN69Kag"},
+  {"nome":"Rafael Hertel - Os Melhores Livros","id":"UCxlq07OV2LGcH0ZcKZZ4Z7w"},
+  {"nome":"Clube de leitura coleção mulheres da Bíblia","id":"UClc9L1WG9P7EnNmXbIXWvnA"},
+  {"nome":"Batatinha Comics 🍟","id":"UCEQVm8fAUQmrr6qqvvp7d6w"},
+  {"nome":"lucasaranha.livros","id":"UCjWtg9XFY4aCzhJ8AYuGzIQ"},
+  {"nome":"Filósofo dos Livros","id":"UCwERcNAl7UuKYL6gJrISoLw"},
+  {"nome":"livrarialeitura","id":"UCwidZVaByjUfjsJ5KsSqurw"},
+  {"nome":"Editora Tabla","id":"UCyYejdouSsodJzHC7GILc1Q"},
+  {"nome":"Bela Beirão - Livros da Bela","id":"UCX4BdMMXz7DMPTvw_t6KOYA"},
+  {"nome":"Curta Leitura","id":"UCQNV3baVOoDvg4APTBVoGwg"},
+  {"nome":"Titio dos Livros","id":"UC7HBiy5eIvI_d1wB8DAIDRQ"},
+  {"nome":"Editora Suma","id":"UCPWYRbOSRYACwb5tBDd1RDg"},
+  {"nome":"Grupo Pensamento","id":"UC6WYuziHSuQ10LL4JULYJxA"},
+  {"nome":"Alameda de Livros","id":"UC2WRF0Ja1oMzsq_bzQ4zKvg"},
+  {"nome":"Incentivando a Leitura com Josenildo Forte","id":"UCk9xKVpWsUBSNq8qaHCtmsw"},
+  {"nome":"Leituras da Úrsula","id":"UCKU8UXRqa2OZx-e8VZbv9bg"},
+  {"nome":"Viagens pela leitura","id":"UC7M-KP1RXfQQMFOZHTbFNxw"},
+  {"nome":"Juliana Pádua | Literatura Infantil","id":"UCFMIF1BYdl6apSQ3DL4NL3A"},
+  {"nome":"Paulo Ramalho","id":"UCESz-tcPgg_udTDpLU6CfNA"},
+  {"nome":"Natalia Avila","id":"UCFwYP5lO-2JpMXz3ji3w14g"},
+  {"nome":"Collectors Quadrinhos","id":"UCP6coM9K0WG1DcEi0yN61Vg"},
+  {"nome":"Cile - Clube de Incentivo a Leitura","id":"UC6cZc4O9xeZk6jGxH6qOibg"},
+  {"nome":"Leitura do Amanhã","id":"UCoBq1whxHoFYHHHS2cDIMww"},
+  {"nome":"Clube da Leitura Católica","id":"UCH01dJMfen8hr6hOweCIHow"},
+  {"nome":"Audiobooks da Lu - Literatura Cristã e Clássicos","id":"UCI0jhp3f1DKKzaZewkClNzQ"},
+  {"nome":"Barbie Literária | Booktube","id":"UCgtqbUOSfJbxArF9EhZ9UOQ"},
+  {"nome":"Leituras de Boteco","id":"UCQuYYKvE8wr7oiJvbGFRynA"},
+  {"nome":"Editora Monergismo","id":"UCjmvEX7lfVFc2mNSujUC--A"},
+  {"nome":"Livros de Auto Ajuda - Lindemberg Vitor","id":"UCk0W16M0Qa6oGXGPcq7Q9Bw"},
+  {"nome":"Pedrazul Editora","id":"UCCT5B0aWHx_rSuuvfwuflKw"}
+];
+const LIVROS_RONDA_MIN = 10;
+const LIVROS_DIAS = 180;          // curto de livro com mais de 6 meses sai do feed
+const LIVROS_MAX = 8000;
+const livros = { itens: [], porYt: new Map(), status: new Map(), i: 0, emVoo: 0, mudou: false, enchendo: false, gravadoEm: 0 };
+function livrosItens() { return livros.itens; }
+
+function guardarLivros(f, lista) {
+  let novos = 0;
+  for (const x of lista) {
+    if (livros.porYt.has(x.id)) continue;
+    const v = { id: 'l:' + x.id, yt: x.id, tipo: 'curto', titulo: x.titulo, ts: x.ts, veiculo: f.nome, regiao: 'livros', fonte: 'livro', livro: true };
+    livros.porYt.set(x.id, v); porId[v.id] = v; novos++;
+  }
+  if (novos) livros.mudou = true;
+  return novos;
+}
+async function buscarLivro(f) {
+  try {
+    const r = lerFeedYouTube(await baixar(feedYT('playlist_id=UUSH' + f.id.slice(2))));
+    guardarLivros(f, r.itens);
+    livros.status.set(f.nome, true);
+  } catch { livros.status.set(f.nome, false); }
+}
+// junta, tira o que envelheceu e respeita o teto
+async function consolidarLivros(gravar) {
+  if (!livros.mudou && !gravar) return;
+  livros.mudou = false;
+  const corte = Date.now() - LIVROS_DIAS * 86400e3;
+  livros.itens = [...livros.porYt.values()].filter(v => v.ts > corte).sort((a, b) => b.ts - a.ts).slice(0, LIVROS_MAX);
+  livros.porYt = new Map(livros.itens.map(v => [v.yt, v]));
+  if (modo === 'livros') {
+    if (!feed.children.length && livros.itens.length) trocarModo('livros'); else verificarNovas();
+  }
+  if (gravar || Date.now() - livros.gravadoEm > 3 * 60e3) {
+    livros.gravadoEm = Date.now();
+    await gravarBanco('livros', { itens: livros.itens, em: Date.now() });
+  }
+}
+// primeira vez (ou depois de muito tempo fora): enche rapido, 4 canais por vez
+async function encherLivros() {
+  if (livros.enchendo || !FONTES_LIVROS.length) return;
+  livros.enchendo = true;
+  let i = 0, feitos = 0;
+  const trabalhador = async () => {
+    while (i < FONTES_LIVROS.length) {
+      const f = FONTES_LIVROS[i++];
+      await buscarLivro(f); feitos++;
+      if (modo === 'livros' && !coletando && feitos % 10 === 0) mostrarProgresso('📖 lendo as estantes ' + feitos + '/' + FONTES_LIVROS.length);
+      if (feitos % 40 === 0) await consolidarLivros();
+    }
+  };
+  await Promise.all(Array.from({ length: 4 }, trabalhador));
+  if (modo === 'livros' && !coletando) mostrarProgresso('');
+  await consolidarLivros(true);
+  livros.enchendo = false;
+}
+// a ronda: um canal por vez, no ritmo certo pra todos serem conferidos de 10 em 10 minutos
+async function passoLivros() {
+  if (document.visibilityState !== 'visible' || livros.enchendo || !FONTES_LIVROS.length || livros.emVoo >= 2) return;
+  const f = FONTES_LIVROS[livros.i++ % FONTES_LIVROS.length];
+  livros.emVoo++;
+  try { await buscarLivro(f); } finally { livros.emVoo--; }
+}
+async function iniciarLivros() {
+  if (!FONTES_LIVROS.length) return;
+  const guardado = await lerBanco('livros');
+  if (guardado && guardado.itens) for (const v of guardado.itens) { livros.porYt.set(v.yt, v); porId[v.id] = v; }
+  livros.mudou = true;
+  await consolidarLivros();
+  if (modo === 'livros') trocarModo('livros');
+  if (!guardado || Date.now() - (guardado.em || 0) > 30 * 60e3) encherLivros();
+  setInterval(passoLivros, Math.max(400, LIVROS_RONDA_MIN * 60e3 / FONTES_LIVROS.length));
+  setInterval(() => consolidarLivros(), 30e3);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && Date.now() - livros.gravadoEm > 30 * 60e3) encherLivros();
+  });
+}
+
 // ⚙ status das fontes, dentro da propria pagina
 const NOMES_REGIAO = {
   brasil: '🇧🇷 Brasil', estados: '📍 Estados', poder: '🏛️ Brasília', eua: '🇺🇸 Estados Unidos', china: '🇨🇳 China',
@@ -1511,6 +1721,7 @@ function abrirStatus() {
     + '<h2>Fontes: ' + ok + ' de ' + acervo.status.length + ' funcionando</h2>'
     + '<p class="linha">Última atualização: ' + (acervo.atualizado ? new Date(acervo.atualizado).toLocaleString('pt-BR') : 'nunca')
     + ' · ' + acervo.itens.length + ' itens no acervo</p>'
+    + '<h3>📖 Livros</h3><p class="linha">' + FONTES_LIVROS.length + ' canais · ' + livros.itens.length + ' curtos guardados · ' + [...livros.status.values()].filter(x => !x).length + ' canais com erro na última volta</p>'
     + '<h3>⏱️ Prime</h3><p class="linha">' + prime.fontes.length + ' canais · ' + prime.itens.length + ' curtos guardados · '
     + primeIneditos() + ' que você nunca viu · ' + prime.vistos.size + ' já vistos</p>'
     + (blocos || '<p class="linha">Ainda não buscou nada.</p>');
