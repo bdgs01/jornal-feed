@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#000000">
+<title>Rede Bruno Offline</title>
+<style>
+  :root { --ouro: #e8b931; --texto: #f5f5f7; --suave: #a1a1aa; --vidro: rgba(20,20,24,.6); --borda: rgba(255,255,255,.14); }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; background: #000; color: var(--texto); overflow: hidden; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  button { font: inherit; color: inherit; }
+
+  /* tela de abertura */
+  #inicio { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 28px; text-align: center; z-index: 5; }
+  #inicio h1 { font-size: 22px; letter-spacing: .5px; }
+  #inicio p { color: var(--suave); font-size: 14px; line-height: 1.6; max-width: 420px; }
+  .grande { border: 1px solid var(--ouro); background: var(--ouro); color: #111; border-radius: 999px; padding: 14px 26px; font-size: 17px; font-weight: 700; cursor: pointer; }
+  #escolher { display: none; }
+
+  /* o feed */
+  #feed { height: 100dvh; overflow-y: scroll; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none; display: none; }
+  #feed::-webkit-scrollbar { display: none; }
+  .card { height: 100dvh; scroll-snap-align: start; scroll-snap-stop: always; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .card video { height: 100%; width: 100%; object-fit: contain; background: #000; }
+  .toque { position: absolute; inset: 0; z-index: 2; }
+
+  /* informacoes e botoes: so aparecem com um toque */
+  .info { position: absolute; left: 0; right: 0; bottom: 0; padding: 70px 20px 30px; background: linear-gradient(transparent, rgba(0,0,0,.85)); pointer-events: none; z-index: 3; transition: opacity .3s; }
+  .selo { display: inline-block; padding: 5px 11px; border-radius: 999px; background: var(--vidro); border: 1px solid var(--borda); font-size: 13px; font-weight: 600; }
+  .quando { color: var(--suave); font-size: 13px; margin-left: 8px; }
+  .titulo { font-size: 17px; line-height: 1.4; margin-top: 10px; font-weight: 600; text-shadow: 0 1px 10px rgba(0,0,0,.7); }
+  #topo { position: fixed; top: 0; left: 0; right: 0; z-index: 10; display: none; gap: 8px; align-items: center; padding: max(10px, env(safe-area-inset-top)) 12px 18px;
+          background: linear-gradient(rgba(0,0,0,.7), transparent); transition: opacity .3s; }
+  .chip { flex: none; border: 1px solid var(--borda); background: var(--vidro); border-radius: 999px; padding: 8px 15px; font-size: 14px; cursor: pointer; }
+  #contador { margin-left: auto; color: var(--suave); font-size: 13px; }
+  body:not(.ui) .info, body:not(.ui) #topo { opacity: 0; pointer-events: none; }
+  #icone { position: fixed; z-index: 9; left: 50%; top: 50%; width: 84px; height: 84px; margin: -42px 0 0 -42px; border-radius: 50%; background: rgba(0,0,0,.55);
+           display: flex; align-items: center; justify-content: center; font-size: 38px; opacity: 0; pointer-events: none; transition: opacity .35s; }
+  #icone.mostrar { opacity: 1; transition: none; }
+  #fim { height: 100dvh; scroll-snap-align: start; display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center; color: var(--suave); text-align: center; padding: 24px; }
+</style>
+</head>
+<body>
+<div id="inicio">
+  <h1>📴 Rede Bruno Offline</h1>
+  <p>Os vídeos ficam na pasta Download/redebrunooffline, baixados pelo comando offline no Termux.<br><br>
+     Toque no botão, entre nessa pasta, toque em ⋮ e em "Selecionar tudo".</p>
+  <button class="grande" id="abrir">📂 Abrir vídeos</button>
+  <p id="estado"></p>
+  <input type="file" id="escolher" multiple accept="video/*,.mp4,.webm,.json,application/json">
+</div>
+<div id="topo">
+  <button class="chip" id="pausa">⏸</button>
+  <button class="chip" id="som">🔊</button>
+  <button class="chip" id="tela">⛶</button>
+  <button class="chip" id="trocar">📂</button>
+  <span id="contador"></span>
+</div>
+<div id="icone"></div>
+<div id="feed"></div>
+
+<script>
+// A Rede Bruno Offline nao precisa de internet nem de Termux pra tocar: o navegador le os arquivos que voce escolhe.
+// So curtos, do mais novo pro mais velho. Um video por vez na memoria (mais o proximo, pra trocar sem espera).
+const feed = document.getElementById('feed'), inicio = document.getElementById('inicio'), escolher = document.getElementById('escolher');
+let videos = [], ativo = null, som = true, timerUI = null, pacote = '';
+
+// a pagina abre mesmo sem internet: o ajudante (redebrunooffline-sw.js) guarda uma copia dela no Firefox na primeira visita
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('redebrunooffline-sw.js').catch(() => {});
+
+function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function haQuanto(ts) {
+  if (!ts) return '';
+  const min = Math.round((Date.now() - ts) / 60000);
+  if (min < 60) return 'há ' + Math.max(min, 1) + ' min';
+  const h = Math.round(min / 60);
+  return h < 24 ? 'há ' + h + ' h' : 'há ' + Math.round(h / 24) + ' d';
+}
+function lerPosicao() { try { return +localStorage.getItem('rbo:' + pacote) || 0; } catch { return 0; } }
+function gravarPosicao(i) { try { localStorage.setItem('rbo:' + pacote, i); } catch {} }
+
+document.getElementById('abrir').onclick = () => escolher.click();
+document.getElementById('trocar').onclick = () => escolher.click();
+
+escolher.onchange = async () => {
+  const arquivos = [...escolher.files];
+  if (!arquivos.length) return;
+  const json = arquivos.find(f => f.name === 'lista.json' || f.name.endsWith('.json'));
+  const porNome = new Map(arquivos.filter(f => /\.(mp4|webm|mkv|mov)$/i.test(f.name)).map(f => [f.name, f]));
+  let lista = [];
+  if (json) {
+    try {
+      const dados = JSON.parse(await json.text());
+      pacote = String(dados.criado || '');
+      lista = (dados.videos || []).filter(v => porNome.has(v.arquivo)).map(v => ({ ...v, file: porNome.get(v.arquivo) }));
+    } catch {}
+  }
+  // sem a lista.json: usa so os arquivos (o nome comeca com a data, entao da pra ordenar)
+  const jaTem = new Set(lista.map(v => v.arquivo));
+  for (const [nome, file] of porNome) if (!jaTem.has(nome)) {
+    const m = nome.match(/^(\d{13})_([\w-]{11})/);
+    lista.push({ arquivo: nome, file, ts: m ? +m[1] : file.lastModified, titulo: '', canal: '' });
+  }
+  if (!pacote) pacote = 'arquivos-' + porNome.size;
+  videos = lista.sort((a, b) => b.ts - a.ts);   // filtro de recentes: o mais novo primeiro
+  if (!videos.length) { document.getElementById('estado').textContent = 'Nenhum vídeo encontrado nos arquivos escolhidos.'; return; }
+  montar();
+};
+
+function montar() {
+  inicio.style.display = 'none';
+  feed.style.display = 'block';
+  document.getElementById('topo').style.display = 'flex';
+  feed.innerHTML = '';
+  videos.forEach((v, i) => {
+    const c = document.createElement('section');
+    c.className = 'card'; c.dataset.i = i;
+    c.innerHTML = `<video playsinline preload="none"></video>
+      <div class="info">${v.canal ? `<span class="selo">${esc(v.canal)}</span>` : ''}<span class="quando">${haQuanto(v.ts)}</span>
+      ${v.titulo ? `<div class="titulo">${esc(v.titulo)}</div>` : ''}</div><div class="toque"></div>`;
+    c.querySelector('.toque').onclick = alternarUI;
+    c.querySelector('video').onended = () => proximo(c);
+    feed.appendChild(c);
+    observador.observe(c);
+  });
+  const fim = document.createElement('div');
+  fim.id = 'fim';
+  fim.innerHTML = '<div>🎬 Acabou o pacote offline.</div><div>Quando tiver internet de novo, rode o comando offline no Termux pra baixar um pacote novo.</div>';
+  feed.appendChild(fim);
+  const i = Math.min(lerPosicao(), videos.length - 1);
+  requestAnimationFrame(() => feed.children[i].scrollIntoView({ block: 'start' }));
+  mostrarUI();
+}
+
+// so o video da tela e o proximo ficam carregados; os outros saem da memoria
+function carregar(c, sim) {
+  const vid = c && c.querySelector('video');
+  if (!vid) return;
+  if (sim && !vid.src) vid.src = URL.createObjectURL(videos[+c.dataset.i].file);
+  if (!sim && vid.src) { vid.pause(); URL.revokeObjectURL(vid.src); vid.removeAttribute('src'); vid.load(); }
+}
+const observador = new IntersectionObserver(entradas => {
+  for (const e of entradas) if (e.isIntersecting) ativar(e.target);
+}, { root: feed, threshold: 0.6 });
+
+function ativar(c) {
+  if (ativo === c) return;
+  if (ativo) ativo.querySelector('video').pause();
+  ativo = c;
+  const i = +c.dataset.i;
+  for (const outro of feed.querySelectorAll('.card')) { const j = +outro.dataset.i; carregar(outro, j === i || j === i + 1); }
+  const vid = c.querySelector('video');
+  vid.muted = !som; vid.currentTime = 0;
+  vid.play().catch(() => { vid.muted = true; vid.play().catch(() => {}); });
+  gravarPosicao(i);
+  document.getElementById('contador').textContent = (i + 1) + '/' + videos.length;
+}
+function proximo(c) { const s = c.nextElementSibling; if (s) s.scrollIntoView({ behavior: 'smooth' }); }
+
+// interface limpa: toque mostra/esconde, deslizar troca de video
+function mostrarUI() { document.body.classList.add('ui'); clearTimeout(timerUI); timerUI = setTimeout(() => document.body.classList.remove('ui'), 4000); }
+function alternarUI() { document.body.classList.contains('ui') ? document.body.classList.remove('ui') : mostrarUI(); }
+document.getElementById('topo').addEventListener('pointerdown', mostrarUI);
+
+function piscar(t) { const el = document.getElementById('icone'); el.textContent = t; el.classList.add('mostrar'); setTimeout(() => el.classList.remove('mostrar'), 500); }
+function alternarPausa() { if (!ativo) return; const v = ativo.querySelector('video'); if (v.paused) { v.play().catch(() => {}); piscar('▶'); } else { v.pause(); piscar('⏸'); } }
+function alternarSom() { som = !som; document.getElementById('som').textContent = som ? '🔊' : '🔇'; if (ativo) ativo.querySelector('video').muted = !som; }
+function alternarTela() { document.fullscreenElement ? document.exitFullscreen().catch(() => {}) : document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); }
+document.getElementById('pausa').onclick = alternarPausa;
+document.getElementById('som').onclick = alternarSom;
+document.getElementById('tela').onclick = alternarTela;
+document.addEventListener('fullscreenchange', () => setTimeout(() => ativo && ativo.scrollIntoView({ block: 'start' }), 200));
+addEventListener('resize', () => setTimeout(() => ativo && ativo.scrollIntoView({ block: 'start' }), 150));
+// teclado no computador: espaco pausa, M som, F tela cheia, setas trocam
+document.addEventListener('keydown', e => {
+  if (!videos.length) return;
+  const k = e.key.toLowerCase();
+  if (k === ' ') { e.preventDefault(); alternarPausa(); }
+  else if (k === 'm') alternarSom();
+  else if (k === 'f') alternarTela();
+  else if ((k === 'arrowdown' || k === 'arrowup') && ativo) { e.preventDefault(); const a = k === 'arrowdown' ? ativo.nextElementSibling : ativo.previousElementSibling; if (a) a.scrollIntoView({ behavior: 'smooth' }); }
+});
+</script>
+</body>
+</html>
