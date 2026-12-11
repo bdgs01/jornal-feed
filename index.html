@@ -95,6 +95,12 @@
   .bloqueado { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
                padding: 24px; background: rgba(0,0,0,.82); z-index: 4; line-height: 1.6; }
   .bloqueado a { color: var(--ouro); font-weight: 600; }
+  .bloqueado small { color: var(--suave); font-size: 12px; }
+  .ver-yt { display: inline-block; margin-top: 14px; padding: 12px 22px; border-radius: 999px; background: var(--ouro); color: #111 !important; text-decoration: none; font-size: 16px; }
+  /* plano B: o video tocando por um espelho (Invidious) quando o YouTube recusa */
+  .palco video.alt { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; z-index: 1; border: 0; }
+  .card.com-alt .palco img { visibility: hidden; }
+  .espelho { display: inline-block; margin-left: 8px; font-size: 12px; color: var(--suave); }
 
   #topo { position: fixed; top: 0; left: 0; right: 0; z-index: 10; display: flex; gap: 8px; align-items: center;
           padding: max(10px, env(safe-area-inset-top)) 12px 18px; overflow-x: auto; scrollbar-width: none;
@@ -725,7 +731,7 @@ function criarPlayer(v) {
   yt = new YT.Player('tela-alvo', {
     videoId: v.yt || v.id,
     playerVars: { autoplay: 1, mute: estado.som ? 0 : 1, playsinline: 1, rel: 0, controls: 0, iv_load_policy: 3,
-                  fs: 0, disablekb: 1, cc_load_policy: 0, loop: 0, origin: location.origin },
+                  fs: 0, disablekb: 1, cc_load_policy: 0, loop: 0, origin: location.origin, widget_referrer: location.href },
     events: {
       onReady: e => {
         ytOk = true;
@@ -741,15 +747,19 @@ function criarPlayer(v) {
         }
         if (e.data === YT.PlayerState.ENDED) proximo(card);
       },
-      onError: () => {
+      onError: e => {
         const card = ytCard;
         if (!card || card !== ativo) return;
+        const codigo = +e.data || 0;
+        registrarErro(codigo);
+        // erro de player (5) ou de configuracao (153): tenta de novo uma vez antes de desistir do YouTube
+        if ((codigo === 5 || codigo === 153) && !card._tentouDeNovo) {
+          card._tentouDeNovo = true;
+          setTimeout(() => { try { if (ytCard === card && ativo === card) yt.loadVideoById(card.dataset.yt); } catch {} }, 800);
+          return;
+        }
         esconderTela();
-        if (live) { setTimeout(() => proximo(card), 1200); return; }
-        const b = document.createElement('div');
-        b.className = 'bloqueado';
-        b.innerHTML = `<p>O dono deste vídeo não deixa tocar fora do YouTube.<br><br><a href="https://www.youtube.com/watch?v=${esc(card.dataset.yt)}" target="_blank">Abrir no YouTube</a></p>`;
-        card.querySelector('.palco').appendChild(b);
+        tocarPeloEspelho(card, codigo);
       }
     }
   });
@@ -819,14 +829,101 @@ function ativar(card) {
   tocarVideo(card, v);
 }
 
+// ---------- quando o YouTube recusa um video ----------
+// 1) o codigo do erro diz o motivo  2) o feed tenta tocar por um espelho (Invidious)  3) se nada der, um botao abre no app do YouTube
+const MOTIVOS_YT = {
+  2: 'O endereço do vídeo veio com defeito.',
+  5: 'O player do YouTube travou neste aparelho.',
+  100: 'O vídeo foi apagado ou ficou privado.',
+  101: 'O dono deste vídeo não deixa tocar fora do YouTube.',
+  150: 'O dono deste vídeo não deixa tocar fora do YouTube.',
+  153: 'O YouTube recusou a página (erro de configuração).'
+};
+function registrarErro(chave) {
+  estado.erros = estado.erros || {};
+  estado.erros[chave] = (estado.erros[chave] || 0) + 1;
+  salvar();
+}
+// espelhos publicos do Invidious (lista oficial em docs.invidious.io/instances). Experimental: eles caem com frequencia.
+const ESPELHOS_PADRAO = ['https://inv.nadeko.net', 'https://invidious.nerdvpn.de', 'https://yt.chocolatemoo53.com', 'https://invidious.tiekoetter.com'];
+const ESPELHO_ESPERA_MS = 9000;
+function espelhos() {
+  const l = lerLocal('jornalfeed:espelhos', null);
+  const lista = l && Date.now() - l.em < 86400e3 && l.lista.length ? l.lista : ESPELHOS_PADRAO;
+  const bom = lerLocal('jornalfeed:espelho-bom', '');
+  return bom ? [bom, ...lista.filter(x => x !== bom)] : lista;
+}
+// uma vez por dia, atualiza a lista de espelhos que estao no ar
+async function atualizarEspelhos() {
+  const l = lerLocal('jornalfeed:espelhos', null);
+  if (l && Date.now() - l.em < 86400e3) return;
+  try {
+    const r = await fetch('https://api.invidious.io/instances.json?sort_by=health', { signal: AbortSignal.timeout(10000) });
+    const dados = await r.json();
+    const lista = dados.filter(([, i]) => i && i.type === 'https' && i.uri).map(([, i]) => i.uri.replace(/\/$/, '')).slice(0, 8);
+    if (lista.length) gravarLocal('jornalfeed:espelhos', { em: Date.now(), lista });
+  } catch {}
+}
+function mostrarRecusa(card, codigo) {
+  card.classList.remove('com-alt');
+  card.querySelectorAll('.bloqueado').forEach(n => n.remove());
+  const id = card.dataset.yt;
+  const link = card.classList.contains('curto') ? 'https://www.youtube.com/shorts/' + id : 'https://www.youtube.com/watch?v=' + id;
+  const b = document.createElement('div');
+  b.className = 'bloqueado';
+  b.innerHTML = `<p>${MOTIVOS_YT[codigo] || 'O YouTube não deixou tocar este vídeo aqui.'}<br><small>código ${codigo} · o espelho também não conseguiu</small><br>
+    <a class="ver-yt" href="${link}" target="_blank" rel="noopener">▶ Ver no YouTube</a></p>`;
+  card.querySelector('.palco').appendChild(b);
+}
+function tocarPeloEspelho(card, codigo) {
+  pararVideo();
+  const palco = card.querySelector('.palco');
+  const v = document.createElement('video');
+  v.className = 'alt'; v.playsInline = true; v.autoplay = true; v.muted = !estado.som;
+  palco.appendChild(v);
+  const lista = espelhos();
+  let i = 0, timer = null, deuCerto = false;
+  const tentar = () => {
+    clearTimeout(timer);
+    if (ativo !== card || !v.isConnected) return;
+    if (i >= lista.length) {   // nenhum espelho conseguiu
+      v.remove(); registrarErro('espelho_falhou');
+      if (live) { setTimeout(() => proximo(card), 1500); return; }
+      mostrarRecusa(card, codigo);
+      return;
+    }
+    const base = lista[i++];
+    v.dataset.espelho = base;
+    v.src = base + '/latest_version?id=' + encodeURIComponent(card.dataset.yt) + '&itag=18&local=true';
+    v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
+    timer = setTimeout(tentar, ESPELHO_ESPERA_MS);   // demorou demais: proximo espelho
+  };
+  v.onplaying = () => {
+    clearTimeout(timer);
+    if (deuCerto) return;
+    deuCerto = true;
+    card.classList.add('com-alt');
+    gravarLocal('jornalfeed:espelho-bom', v.dataset.espelho);
+    registrarErro('espelho_salvou');
+    const selo = card.querySelector('.info .selo');
+    if (selo && !card.querySelector('.espelho')) selo.insertAdjacentHTML('afterend', '<span class="espelho">🪞 via espelho</span>');
+  };
+  v.onerror = () => { if (!deuCerto) tentar(); };
+  v.onended = () => proximo(card);
+  tentar();
+}
+function videoAlt(card) { return card ? card.querySelector('video.alt') : null; }
+
 // Live: nas abas de noticia, video longo tem teto de 15 min. Nas de cultura, concerto e aula vao ate o fim.
 function tetoLive() { return !ABAS_CULTURA.includes(modo); }
 
 function desativar(card) {
   clearTimeout(timerLive); timerLive = null;
   if (!card) return;
-  card.classList.remove('com-video');
+  card.classList.remove('com-video', 'com-alt');
+  card._tentouDeNovo = false;
   card.querySelectorAll('.bloqueado').forEach(n => n.remove());
+  card.querySelectorAll('video.alt').forEach(v => { v.onerror = null; v.pause(); v.removeAttribute('src'); v.load(); v.remove(); });
   if (ytCard === card) tela.classList.remove('mostrar');
   const a = card.querySelector('audio');
   if (a) a.pause();
@@ -964,6 +1061,7 @@ function ligarOlho() {
   liveAntesDoOlho = live;
   if (!live) alternarLive();
   else { try { if (ytCard === ativo && ytOk) { yt.unMute(); yt.playVideo(); } } catch {} }
+  if (videoAlt(ativo)) { videoAlt(ativo).muted = false; videoAlt(ativo).play().catch(() => {}); }
   entrarTelaCheia();
   manterTelaAcesa();
 }
@@ -1031,7 +1129,7 @@ function piscarIcone(t) {
 }
 function alternarPausa() {
   if (!ativo) return;
-  const a = ativo.querySelector('audio');
+  const a = ativo.querySelector('audio') || videoAlt(ativo);
   if (a) {
     if (a.paused) { a.play().catch(() => {}); piscarIcone('▶'); } else { a.pause(); piscarIcone('⏸'); }
   } else if (ytCard === ativo && ytOk) {
@@ -1328,6 +1426,7 @@ async function iniciar() {
   } catch {}
   iniciarPrime();
   iniciarLivros();
+  atualizarEspelhos();
   if (fonteNova || Date.now() - acervo.atualizado > 10 * 60e3) await atualizar(fonteNova);
 }
 
@@ -1709,6 +1808,13 @@ const NOMES_REGIAO = {
   classica: '🎻 Clássica', longos: '🎼 Longos', pensar: '🦉 Pensar', dsac: '🎁 Dsac',
   futebol: '⚽ Futebol', politica: '🌍 Política', intelecto: '🧠 Intelecto', curiosidades: '🔎 Curiosidades'
 };
+function relatorioErros() {
+  const e = estado.erros || {};
+  const nomes = { 101: 'dono proibiu (101)', 150: 'dono proibiu (150)', 153: 'configuração (153)', 5: 'player travou (5)', 100: 'apagado/privado (100)', 2: 'link com defeito (2)' };
+  const partes = Object.keys(e).filter(k => /^\d+$/.test(k)).sort((a, b) => e[b] - e[a]).map(k => (nomes[k] || 'código ' + k) + ': ' + e[k]);
+  if (!partes.length) return 'Nenhuma recusa registrada ainda.';
+  return partes.join(' · ') + '<br>🪞 Espelho salvou: ' + (e.espelho_salvou || 0) + ' · espelho falhou: ' + (e.espelho_falhou || 0);
+}
 function abrirStatus() {
   const grupos = {};
   for (const st of acervo.status) (grupos[st.regiao] = grupos[st.regiao] || []).push(st);
@@ -1721,6 +1827,7 @@ function abrirStatus() {
     + '<h2>Fontes: ' + ok + ' de ' + acervo.status.length + ' funcionando</h2>'
     + '<p class="linha">Última atualização: ' + (acervo.atualizado ? new Date(acervo.atualizado).toLocaleString('pt-BR') : 'nunca')
     + ' · ' + acervo.itens.length + ' itens no acervo</p>'
+    + '<h3>🚫 Vídeos que o YouTube recusou</h3><p class="linha">' + relatorioErros() + '</p>'
     + '<h3>📖 Livros</h3><p class="linha">' + FONTES_LIVROS.length + ' canais · ' + livros.itens.length + ' curtos guardados · ' + [...livros.status.values()].filter(x => !x).length + ' canais com erro na última volta</p>'
     + '<h3>⏱️ Prime</h3><p class="linha">' + prime.fontes.length + ' canais · ' + prime.itens.length + ' curtos guardados · '
     + primeIneditos() + ' que você nunca viu · ' + prime.vistos.size + ' já vistos</p>'
@@ -1739,6 +1846,7 @@ document.getElementById('som').onclick = () => {
   estado.som = !estado.som; salvar(); atualizarBotaoSom();
   if (!ativo) return;
   if (ytCard === ativo && ytOk) estado.som ? yt.unMute() : yt.mute();
+  if (videoAlt(ativo)) videoAlt(ativo).muted = !estado.som;
   const a = ativo.querySelector('audio');
   if (a) estado.som ? a.play().catch(() => {}) : a.pause();
 };
